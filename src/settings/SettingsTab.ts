@@ -87,7 +87,7 @@ export class SettingsTab extends PluginSettingTab {
           {
             name: t("Folder for new projects"),
             desc: t("Leave empty to use the vault’s top folder."),
-            control: { type: "folder", key: "newProjectFolder", placeholder: "Projects" },
+            control: { type: "folder", key: "newProjectFolder", placeholder: t("Projects") },
           },
           {
             name: t("Template for new projects"),
@@ -95,7 +95,7 @@ export class SettingsTab extends PluginSettingTab {
             control: {
               type: "file",
               key: "newProjectTemplate",
-              placeholder: "Templates/Project.md",
+              placeholder: t("Templates/Project.md"),
               filter: (file) => file.extension === "md",
             },
           },

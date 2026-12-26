@@ -152,6 +152,10 @@
     line-height: var(--line-height-tight);
     overflow: hidden;
   }
+  /* Not in the editor, which can't measure margins. */
+  :global(.markdown-preview-view) .embed {
+    margin-block: var(--p-spacing);
+  }
   .bar {
     display: flex;
     align-items: center;
