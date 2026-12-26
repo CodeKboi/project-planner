@@ -20,6 +20,8 @@ export interface GanttOptions {
   stalledAfter: number;
   /** When a task in progress last changed. */
   changedOn(project: Project, node: TaskNode): IsoDate | undefined;
+  /** The project of a note, for the rows of a sub-project below the task that links to it. */
+  projectAt(path: string): Project | undefined;
   /** An ID that stays the same when lines are added above the task. */
   uidOf(project: Project, node: TaskNode): string;
 }
@@ -65,11 +67,12 @@ export interface TaskRow {
   /** Unique in the chart. A task with two tags or people has a row in each group. */
   key: string;
   uid: string;
+  /** The note the task is in. Below a task that links to a sub-project, that sub-project. */
   project: Project;
   node: TaskNode;
   /** Indentation, counted from the group. */
   level: number;
-  /** Has subtasks that the filters let through. */
+  /** Has subtasks, or a sub-project with tasks, that the filters let through. */
   expandable: boolean;
   collapsed: boolean;
   /** Null for a done or cancelled task without dates. */

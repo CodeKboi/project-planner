@@ -33,12 +33,13 @@ interface GroupContent {
 export const buildGantt: GanttEngine["buildGantt"] = (projects, options) => {
   const plans = projects.map((project) => planProject(project, options));
   const groups = options.groupBy === "project" ? plans.map(projectGroup) : valueGroups(plans, options.groupBy);
-  const { rows, rowOf } = layOutRows(groups, options);
+  const { rows, rowOf, opened } = layOutRows(groups, plans, options);
+  const all = [...plans, ...opened];
   return {
     rows,
-    links: plans.flatMap((plan) => linksOf(plan, rowOf)),
-    range: rangeOf(plans, options),
-    suggestions: plans.flatMap((plan) => plan.suggestions),
+    links: all.flatMap((plan) => linksOf(plan, rowOf)),
+    range: rangeOf(plans, opened, options),
+    suggestions: all.flatMap((plan) => plan.suggestions),
   };
 };
 
@@ -88,13 +89,16 @@ function planProject(project: Project, options: GanttOptions): Plan {
   return { project, nodes, shown: findShown(bottomUp, options), keys, uids, bars, knownEnds, suggestions };
 }
 
+function passes(node: TaskNode, { showDone, showCancelled }: GanttOptions): boolean {
+  const status = statusOf(node);
+  return status === "done" ? showDone : status === "cancelled" ? showCancelled : true;
+}
+
 /** Tasks the filters let through. A finished parent stays while anything below it shows. */
-function findShown(bottomUp: TaskNode[], { showDone, showCancelled }: GanttOptions): Set<TaskNode> {
+function findShown(bottomUp: TaskNode[], options: GanttOptions): Set<TaskNode> {
   const shown = new Set<TaskNode>();
   for (const node of bottomUp) {
-    const status = statusOf(node);
-    const passes = status === "done" ? showDone : status === "cancelled" ? showCancelled : true;
-    if (passes || node.children.some((child) => shown.has(child))) shown.add(node);
+    if (passes(node, options) || node.children.some((child) => shown.has(child))) shown.add(node);
   }
   return shown;
 }
@@ -334,40 +338,83 @@ function tagAndParents(tag: string): string[] {
 
 /* ---------- rows ---------- */
 
-function layOutRows(groups: GroupContent[], options: GanttOptions): { rows: GanttRow[]; rowOf: Map<TaskNode, string> } {
-  const rows: GanttRow[] = [];
+/** A task still to be given a row. */
+interface Pending {
+  plan: Plan;
+  node: TaskNode;
+  level: number;
+  prefix: string;
+  /** Notes open at this point: the group's and, below links, the sub-projects'. */
+  open: string[];
+}
+
+interface Layout {
+  rows: GanttRow[];
   /** Key of each task's first row. */
+  rowOf: Map<TaskNode, string>;
+  /** Expanded sub-projects that aren't among the chart's own projects. */
+  opened: Plan[];
+}
+
+function layOutRows(groups: GroupContent[], plans: Plan[], options: GanttOptions): Layout {
+  const rows: GanttRow[] = [];
   const rowOf = new Map<TaskNode, string>();
+  const opened: Plan[] = [];
+  const planOf = new Map(plans.map((plan) => [plan.project.path, plan]));
   const warnings = new Map<TaskNode, GanttWarning[]>();
 
+  const planSub = (project: Project): Plan => {
+    const known = planOf.get(project.path);
+    if (known) return known;
+    const plan = planProject(project, options);
+    planOf.set(project.path, plan);
+    opened.push(plan);
+    return plan;
+  };
+  /** The sub-project to show below a task, unless it is empty or already open further up. */
+  const subProjectOf = ({ plan, node, open }: Pending): Project | undefined => {
+    const path = plan.project.subProjects.get(node.task.line);
+    const project = path === undefined || open.includes(path) ? undefined : options.projectAt(path);
+    return project && [...project.tree.byLine.values()].some((inner) => passes(inner, options)) ? project : undefined;
+  };
+
+  const addTask = (next: Pending): Pending[] => {
+    const { plan, node, level, prefix, open } = next;
+    const key = prefix + (plan.keys.get(node) ?? "");
+    const children = node.children.filter((child) => plan.shown.has(child));
+    const sub = subProjectOf(next);
+    const expandable = children.length > 0 || sub !== undefined;
+    const startsCollapsed = sub !== undefined || level >= options.visibleDepth - 1;
+    const collapsed = expandable && startsCollapsed !== options.toggled.has(key);
+    const found = warnings.get(node) ?? warningsOf(plan, node, options);
+    warnings.set(node, found);
+    if (!rowOf.has(node)) rowOf.set(node, key);
+    rows.push({
+      kind: "task",
+      key,
+      uid: plan.uids.get(node) ?? "",
+      project: plan.project,
+      node,
+      level,
+      expandable,
+      collapsed,
+      bar: plan.bars.get(node) ?? null,
+      due: node.task.parsed.fields.due ?? null,
+      warnings: found,
+    });
+    if (collapsed) return [];
+    const below: Pending[] = children.map((child) => ({ ...next, node: child, level: level + 1 }));
+    if (sub) {
+      const inside = { level: level + 1, prefix: `${key}>`, open: [...open, sub.path] };
+      for (const root of shownRoots(planSub(sub))) below.push({ ...root, ...inside });
+    }
+    return below;
+  };
   const addTasks = (group: GroupContent) => {
     const prefix = options.groupBy === "project" ? "" : `${group.row.key}:`;
-    for (const { plan, node: root } of group.roots) {
-      const stack = [{ node: root, level: 0 }];
-      for (let next = stack.pop(); next; next = stack.pop()) {
-        const { node, level } = next;
-        const key = prefix + (plan.keys.get(node) ?? "");
-        const children = node.children.filter((child) => plan.shown.has(child));
-        const expandable = children.length > 0;
-        const collapsed = expandable && level >= options.visibleDepth - 1 !== options.toggled.has(key);
-        const found = warnings.get(node) ?? warningsOf(plan, node, options);
-        warnings.set(node, found);
-        if (!rowOf.has(node)) rowOf.set(node, key);
-        rows.push({
-          kind: "task",
-          key,
-          uid: plan.uids.get(node) ?? "",
-          project: plan.project,
-          node,
-          level,
-          expandable,
-          collapsed,
-          bar: plan.bars.get(node) ?? null,
-          due: node.task.parsed.fields.due ?? null,
-          warnings: found,
-        });
-        if (!collapsed) for (const child of children.reverse()) stack.push({ node: child, level: level + 1 });
-      }
+    for (const root of group.roots) {
+      const stack: Pending[] = [{ ...root, level: 0, prefix, open: [root.plan.project.path] }];
+      for (let next = stack.pop(); next; next = stack.pop()) stack.push(...addTask(next).reverse());
     }
   };
   const addGroup = (group: GroupContent) => {
@@ -378,7 +425,7 @@ function layOutRows(groups: GroupContent[], options: GanttOptions): { rows: Gant
     group.sections.forEach(addGroup);
   };
   groups.forEach(addGroup);
-  return { rows, rowOf };
+  return { rows, rowOf, opened };
 }
 
 function countTasks({ roots, sections }: GroupContent): number {
@@ -415,15 +462,16 @@ function linksOf(plan: Plan, rowOf: Map<TaskNode, string>): GanttLink[] {
   return [...links.values()];
 }
 
-function rangeOf(plans: Plan[], { groupBy }: GanttOptions): GanttChart["range"] {
+/** Milestones only have a place on the rows of the chart's own projects. */
+function rangeOf(plans: Plan[], opened: Plan[], { groupBy }: GanttOptions): GanttChart["range"] {
   const spans: (Span | undefined)[] = [];
   const addDate = (date: IsoDate | undefined) => date !== undefined && spans.push({ start: date, end: date });
-  for (const { project, shown, bars } of plans) {
+  for (const { shown, bars } of [...plans, ...opened]) {
     for (const node of shown) {
       spans.push(bars.get(node));
       addDate(node.task.parsed.fields.due);
     }
-    if (groupBy === "project") for (const { date } of project.meta.milestones ?? []) addDate(date);
   }
+  if (groupBy === "project") for (const { project } of plans) for (const { date } of project.meta.milestones ?? []) addDate(date);
   return spanOf(spans) ?? null;
 }

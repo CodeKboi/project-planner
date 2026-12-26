@@ -21,7 +21,8 @@ const milestone = (date: string): Milestone => ({ name: "M", date, line: 0, raw:
 function chart(projects: Project | Project[], change: Partial<GanttOptions> = {}): GanttChart {
   return buildGantt([projects].flat(), {
     groupBy: "project", showDone: true, showCancelled: true, toggled: new Set(), visibleDepth: 4, today: TODAY,
-    workingDays: false, stalledAfter: 7, changedOn: () => undefined, uidOf: (_, node) => node.task.parsed.title, ...change,
+    workingDays: false, stalledAfter: 7, changedOn: () => undefined, projectAt: () => undefined,
+    uidOf: (_, node) => node.task.parsed.title, ...change,
   });
 }
 const taskRows = (c: GanttChart) => c.rows.filter((row): row is TaskRow => row.kind === "task");
@@ -316,6 +317,94 @@ describe("links", () => {
     expect(c.links).toEqual([{ from: taskRows(c)[0]?.key, to: row(c, "B #y").key, conflict: false }]);
     const collapsed = chart(project("- [ ] A 🆔 a #x #y", "- [ ] B ⛔ a #y"), { groupBy: "tag", toggled: new Set(["tag:#x"]) });
     expect(collapsed.links[0]?.from).toBe(taskRows(c)[1]?.key);
+  });
+});
+
+describe("sub-projects", () => {
+  /** Links lines, by title, to notes. */
+  function linking(p: Project, links: Record<string, string>): Project {
+    const lines = p.note.tasks.flatMap(({ line, parsed }) => {
+      const path = links[parsed.title];
+      return path ? [[line, path] as const] : [];
+    });
+    return { ...p, subProjects: new Map(lines) };
+  }
+  const main = linking(project("- [ ] Roof", "\t- [ ] Own", "- [ ] Rest"), { Roof: "s.md" });
+  const sub = linking(
+    named("s", ["- [ ] S1 🆔 1 🔚 2026-03-06", "\t- [ ] S1x", "## Part", "- [/] S2 ⛔ 1 🛫 2026-03-05", "- [x] S3 📅 2026-05-01", "- [ ] Deep"]),
+    { Deep: "d.md" },
+  );
+  const deep = linking(named("d", ["- [ ] Back", "- [ ] Self", "- [ ] D1 📅 2026-07-01"]), { Back: "p.md", Self: "d.md" });
+  const all = [main, sub, deep];
+  const projectAt = (path: string) => all.find((p) => p.path === path);
+  const roof = "p.md:Roof";
+  const open = (...keys: string[]) => ({ projectAt, toggled: new Set(keys) });
+
+  it("start collapsed, and aren't read until opened", () => {
+    let planned = 0;
+    const uidOf: GanttOptions["uidOf"] = (p, node) => {
+      if (p === sub) planned++;
+      return node.task.parsed.title;
+    };
+    const c = chart(main, { projectAt, uidOf });
+    expect(outline(c)).toEqual(["[P 3]", "+Roof", "Rest"]);
+    expect([planned, c.range?.end, suggested(c).length]).toEqual([0, TODAY, 2]);
+    chart(main, { ...open(roof), uidOf });
+    expect(planned).toBe(sub.note.tasks.length);
+  });
+
+  it("open after the task's own subtasks, without sections", () => {
+    const c = chart(main, open(roof));
+    expect(outline(c)).toEqual(["[P 3]", "Roof", " Own", " S1", "  S1x", " S2", " S3", " +Deep", "Rest"]);
+    expect(row(c, "S1x")).toMatchObject({ project: sub, uid: "S1x", key: `${roof}>s.md:S1x` });
+    expect(row(c, "Own").project).toBe(main);
+    expect(outline(chart(main, { ...open(roof, `${roof}>s.md:S1`), showDone: false }))).toEqual([
+      "[P 3]", "Roof", " Own", " +S1", " S2", " +Deep", "Rest",
+    ]);
+  });
+
+  it("nest, and stop at a note that is already open", () => {
+    const c = chart(main, open(roof, `${roof}>s.md:Deep`));
+    expect(outline(c).slice(7, 11)).toEqual([" Deep", "  Back", "  Self", "  D1"]);
+    expect([row(c, "Back").expandable, row(c, "Self").expandable]).toEqual([false, false]);
+    expect(c.range?.end).toBe("2026-07-01");
+  });
+
+  it("aren't expandable when missing or without tasks to show", () => {
+    const p = linking(project("- [ ] A", "- [ ] B"), { A: "gone.md", B: "e.md" });
+    const done = named("e", ["- [x] Done"]);
+    const find = (path: string) => (path === "e.md" ? done : undefined);
+    expect(taskRows(chart(p, { projectAt: find })).map((r) => r.expandable)).toEqual([false, true]);
+    expect(taskRows(chart(p, { projectAt: find, showDone: false })).map((r) => r.expandable)).toEqual([false, false]);
+  });
+
+  it("have the bars, warnings, links, range and suggestions of their own project", () => {
+    const c = chart(main, open(roof));
+    const own = chart(sub);
+    for (const name of ["S1", "S1x", "S2", "S3"]) {
+      expect([row(c, name).bar, row(c, name).warnings]).toEqual([row(own, name).bar, row(own, name).warnings]);
+    }
+    expect(kinds(c, "S2")).toEqual(["before-blocker"]);
+    expect(arrows(c)).toEqual(["S1 ! S2"]);
+    expect(c.range?.end).toBe("2026-05-01");
+    expect(c.suggestions.map((s) => s.node.task.parsed.title)).toEqual(["Own", "Rest", "S1x", "Deep"]);
+  });
+
+  it("keep their own group too, with links to the first rows and each suggestion once", () => {
+    const c = chart([main, sub], open(roof));
+    expect(outline(c).slice(9)).toEqual(["[S 5]", "S1", " S1x", " [Part 3]", "S2", "S3", "+Deep"]);
+    expect(new Set(c.rows.map((r) => r.key)).size).toBe(c.rows.length);
+    expect(c.links).toEqual([{ from: `${roof}>s.md:S1`, to: `${roof}>s.md:S2`, conflict: true }]);
+    expect(c.suggestions).toHaveLength(4);
+  });
+
+  it("open separately in each group", () => {
+    const p = linking(project("- [ ] A 👤 Ana, Ravi"), { A: "s.md" });
+    const c = chart(p, { ...open("person:Ana:p.md:A"), groupBy: "person" });
+    expect(outline(c)).toEqual(["[Ana 1]", "A", " S1", "  S1x", " S2", " S3", " +Deep", "[Ravi 1]", "+A"]);
+    const both = chart(p, { ...open("person:Ana:p.md:A", "person:Ravi:p.md:A"), groupBy: "person" });
+    expect(new Set(both.rows.map((r) => r.key)).size).toBe(14);
+    expect(both.suggestions).toHaveLength(3);
   });
 });
 
