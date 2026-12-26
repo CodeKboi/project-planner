@@ -184,7 +184,11 @@ async function newProject(app: App, planner: Planner, settings: PlannerSettings)
     if (templatePath && !template) new Notice(t("The template {path} was not found.", { path: templatePath }));
     const body = template ? await app.vault.read(template) : "";
     const path = pathFor(name);
-    await planner.create(path, `project:: ${makeProjectId(name, planner.store.ids())}\n\n${body}`);
+    const id = makeProjectId(name, planner.store.ids());
+    // Properties only count at the top of a note, so in a template with properties the ID is one of them.
+    const properties = /^---\r?\n(?=[\s\S]*?^---\s*$)/m.exec(body)?.index === 0;
+    const content = properties ? body.replace(/^project:.*\r?\n/m, "").replace(/^---\r?\n/, `---\nproject: ${id}\n`) : `project:: ${id}\n\n${body}`;
+    await planner.create(path, content);
     const file = app.vault.getFileByPath(path);
     if (file) await app.workspace.getLeaf(false).openFile(file);
   } catch (error) {

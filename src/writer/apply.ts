@@ -1,7 +1,7 @@
 import { daysBetween, isIsoDate } from "../lib/dates";
 import { t } from "../lib/i18n";
 import { makeId } from "../lib/ids";
-import { parseLine, parseMilestones, parseNote } from "../lib/parser";
+import { columns, headerEnd, nestedFrom, parseLine, parseMilestones, parseNote } from "../lib/parser";
 import { cascade, type Move, moveOf, readableEnd, replaceDates, type RescheduleOptions, shiftedDates } from "../lib/reschedule";
 import { setFields, setStatus, setTag, setTitle, stamp } from "../lib/serializer";
 import { buildTree, subtree } from "../lib/tree";
@@ -169,6 +169,23 @@ export function withRollups(text: string, context: WriteContext): string {
     lines[task.line] = setFields(lines[task.line] ?? "", edits, context.syntax);
   }
   return lines.join("\n");
+}
+
+/** Indentation for a child of a list item: one level, or more if its marker is wide, as in "10.". */
+export function indentBelow(line: string, indent: string, unit: string): string {
+  const from = nestedFrom(indent + line.trimStart()) ?? 0;
+  return columns(indent + unit) >= from ? indent + unit : " ".repeat(from);
+}
+
+/** A line with its indentation changed from `old` to `indent`, as wide as before beyond that. */
+export function reindent(line: string, old: string, indent: string): string {
+  if (isBlank(line)) return line;
+  const lead = /^[ \t]*/.exec(line)?.[0] ?? "";
+  const beyond = Math.max(0, columns(line) - columns(old));
+  let rest = line.startsWith(old) ? lead.slice(old.length) : " ".repeat(beyond);
+  // A tab is as wide as where it starts lets it be.
+  if (columns(indent + rest) !== columns(indent) + beyond) rest = " ".repeat(beyond);
+  return indent + rest + line.slice(lead.length);
 }
 
 /**
@@ -440,17 +457,19 @@ export class NoteEdit {
     const next = sections.find((s) => s.line > (heading?.line ?? -1));
     let at = (next?.line ?? this.lines.length) - 1;
     while (at > (heading?.line ?? -1) && isBlank(this.lines[at])) at--;
+    // Above its header, a task would end the project.
+    at = Math.max(at, headerEnd(this.lines));
 
     const inList = this.note.tasks.some((t) => t.line <= at && at <= t.endLine);
     const added = at < 0 || inList || at === heading?.line ? [...block] : ["", ...block];
-    if (next && !isBlank(this.lines[at + 1])) added.push("");
+    if (at + 1 < this.lines.length && !isBlank(this.lines[at + 1])) added.push("");
     this.insertAfter(at, added);
   }
 
   /** Indentation for a new child: that of its siblings, else one level deeper. */
   childIndent(parent: Task): string {
     const child = this.note.tasks.find((t) => t.nestedUnder === parent.line);
-    return child?.parsed.indent ?? parent.parsed.indent + this.note.indentUnit;
+    return child?.parsed.indent ?? indentBelow(parent.parsed.raw, parent.parsed.indent, this.note.indentUnit);
   }
 
   addSubtask(parent: Task, task: NewTask): void {
@@ -466,10 +485,7 @@ export class NoteEdit {
 
   /** The task's lines, re-indented from its own level to `indent`. */
   private block(task: Task, indent: string): string[] {
-    const old = task.parsed.indent;
-    return this.lines
-      .slice(task.line, task.endLine + 1)
-      .map((line) => (line.startsWith(old) && !isBlank(line) ? indent + line.slice(old.length) : line));
+    return this.lines.slice(task.line, task.endLine + 1).map((line) => reindent(line, task.parsed.indent, indent));
   }
 
   private onlyBlankBetween(first: Task, second: Task): boolean {

@@ -1,9 +1,9 @@
 import { makeId } from "../lib/ids";
-import { parseNote } from "../lib/parser";
+import { columns, inertLines, nestedFrom, parseNote } from "../lib/parser";
 import { setTitle } from "../lib/serializer";
 import { subtree } from "../lib/tree";
 import type { FieldEdits, Intent, Shift, TaskNode } from "../lib/types";
-import { NoteEdit, runIntent, withRollups, type WriteContext } from "./apply";
+import { indentBelow, NoteEdit, reindent, runIntent, withRollups, type WriteContext } from "./apply";
 
 /** A note before and after an edit. Null means it doesn't exist. */
 export interface FileChange {
@@ -87,6 +87,8 @@ export function linksCutByMove(node: TaskNode, withNode = true): { task: TaskNod
 
 /** Takes tasks out of one note, ready to be put into another. */
 class Transfer {
+  private readonly inert: boolean[];
+
   constructor(
     private readonly note: NoteEdit,
     private readonly moved: Set<TaskNode>,
@@ -94,6 +96,7 @@ class Transfer {
     taken: string[],
     private readonly unit: string,
   ) {
+    this.inert = inertLines(note.lines);
     const used = new Set([...taken, ...[...note.tree.byId].filter(([, node]) => moved.has(node)).map(([id]) => id)]);
     const clash = new Set(taken);
     const renamed = new Map<string, string>();
@@ -124,27 +127,52 @@ class Transfer {
     if (Object.keys(edits).length) this.note.setFields(node.task, edits);
   }
 
+  private heads(): TaskNode[] {
+    const lines = new Set([...this.moved].map(({ task }) => task.line));
+    return [...this.moved].filter(({ task }) => task.nestedUnder === null || !lines.has(task.nestedUnder));
+  }
+  /** How many lines go away above a line that stays. */
+  linesAbove(line: number): number {
+    return this.heads().reduce((sum, { task }) => sum + (task.line < line ? task.endLine - task.line + 1 : 0), 0);
+  }
+
   /** The tasks' lines at `indent`. Everything moved is gone from the note afterwards. */
   take(tops: TaskNode[], indent: string): string[] {
     const lines = tops.flatMap((node) => this.render(node, indent));
-    const heads = [...this.moved].filter(({ task }) => ![...this.moved].some((other) => other.task.line === task.nestedUnder));
+    const heads = this.heads();
     for (const { task } of heads.sort((a, b) => b.task.line - a.task.line)) this.note.removeLines(task.line, task.endLine);
     return lines;
   }
 
   /** A subtree as nested lines, linked subtasks included, in the other note's indentation. */
   private render(top: TaskNode, indent: string): string[] {
-    const old = top.task.parsed.indent;
     const { line, endLine } = top.task;
     const within = subtree(top).filter((node) => node.task.line >= line && node.task.line <= endLine);
     const lines: string[] = [];
+    const heads = new Map<number, string>();
+    /** The list items around the current line, with their old and new indentation. */
+    let around: { from: number; old: string; now: string; raw: string }[] = [];
     for (let i = line; i <= endLine; i++) {
       const raw = (this.note.lines[i] ?? "").replace(/\r$/, "");
-      lines.push(raw.trim() ? indent + this.convert(raw.startsWith(old) ? raw.slice(old.length) : raw.trimStart()) : "");
+      const old = /^[ \t]*/.exec(raw)?.[0] ?? "";
+      const from = this.inert[i] && i !== line ? null : nestedFrom(raw);
+      if (from !== null) {
+        around = around.filter((item) => columns(old) >= item.from);
+        const parent = around[around.length - 1];
+        const now = parent ? indentBelow(parent.raw, parent.now, this.unit) : indent;
+        around.push({ from, old, now, raw });
+        lines.push(now + raw.slice(old.length));
+        heads.set(i, now);
+      } else if (!raw.trim()) lines.push("");
+      else {
+        const item = [...around].reverse().find((other) => columns(raw) > columns(other.old)) ?? around[0];
+        const deeper = item ? reindent(raw, item.old, "") : raw.trimStart();
+        lines.push((item?.now ?? indent) + this.convert(deeper));
+      }
       // Below everything that is nested in the same place, the deepest first.
       for (const node of within.filter((n) => n.task.endLine === i).sort((a, b) => b.task.line - a.task.line)) {
-        const own = /^[ \t]*/.exec(lines[node.task.line - line] ?? "")?.[0] ?? "";
-        for (const child of node.children) if (child.task.nestedUnder === null) lines.push(...this.render(child, own + this.unit));
+        const below = indentBelow(node.task.parsed.raw, heads.get(node.task.line) ?? indent, this.unit);
+        for (const child of node.children) if (child.task.nestedUnder === null) lines.push(...this.render(child, below));
       }
     }
     return lines;
@@ -163,6 +191,15 @@ class Transfer {
 
 /* ---------- sub-projects ---------- */
 
+/** Text without the indentation that all of it has, and without blank lines around it. Lines up to `edge` deep don't count. */
+function dedent(lines: string[], edge = -1): string[] {
+  const text = lines.map((line) => line.replace(/\r$/, ""));
+  while (text.length && !text[0]?.trim()) text.shift();
+  while (text.length && !text[text.length - 1]?.trim()) text.pop();
+  const common = " ".repeat(Math.min(...text.filter((line) => line.trim() && columns(line) > edge).map(columns), 1000));
+  return text.map((line) => (line.trim() ? reindent(line, common, "") : ""));
+}
+
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/, "");
 
 function promote(intent: Extract<Intent, { type: "promote" }>, text: string, context: WriteContext) {
@@ -171,14 +208,16 @@ function promote(intent: Extract<Intent, { type: "promote" }>, text: string, con
   const node = note.node(task);
   const moved = new Set(subtree(node));
   moved.delete(node);
-  const lines = new Transfer(note, moved, [], note.note.indentUnit).take(node.children, "");
+  const transfer = new Transfer(note, moved, [], note.note.indentUnit);
+  const at = task.line - transfer.linesAbove(task.line);
+  const lines = transfer.take(node.children, "");
   // What is left below the line is its description.
   const left = task.endLine - task.line - node.children.filter((c) => c.task.nestedUnder === task.line).reduce((sum, c) => sum + c.task.endLine - c.task.line + 1, 0);
-  const about = note.lines.slice(task.line + 1, task.line + 1 + left).map((line) => line.trim());
-  if (left > 0) note.removeLines(task.line + 1, task.line + left);
-  note.update(task.line, (raw) => setTitle(raw, `${task.parsed.title} [[${baseName(intent.newPath)}]]`.trim()));
+  const about = dedent(note.lines.slice(at + 1, at + 1 + left), columns(task.parsed.indent));
+  if (left > 0) note.removeLines(at + 1, at + left);
+  note.update(at, (raw) => setTitle(raw, `${task.parsed.title} [[${baseName(intent.newPath)}]]`.trim()));
 
-  const parts = [`project:: ${intent.projectId}\nparent_project:: ${intent.parentId}`, about.join("\n").trim(), lines.join("\n")];
+  const parts = [`project:: ${intent.projectId}\nparent_project:: ${intent.parentId}`, about.join("\n"), lines.join("\n")];
   return { source: note.text(), created: `${parts.filter(Boolean).join("\n\n")}\n` };
 }
 
@@ -208,14 +247,15 @@ function withoutLink(title: string, path: string): string {
 
 /** The text of a project note that isn't part of a task: what comes before the first one, and the rest. */
 function freeText(text: string): { about: string[]; rest: string[] } {
-  const lines = text.split("\n").map((line) => line.trim());
+  const lines = text.split("\n").map((line) => line.trimEnd());
   const { tasks, sections } = parseNote(text);
   const start = lines[0] === "---" ? lines.indexOf("---", 1) + 1 : 0;
   const first = Math.min(tasks[0]?.line ?? Infinity, sections[0]?.line ?? Infinity, lines.length);
-  const isHeader = (line: string) => /^(?:project|project_\w+|parent_project)::/.test(line);
-  const about = lines.slice(start, first).filter((line) => !isHeader(line)).join("\n").trim();
-  const rest = lines.slice(first).filter((line, i) => line && !tasks.some((t) => t.line <= first + i && first + i <= t.endLine));
-  return { about: about ? about.split("\n") : [], rest: rest.map((line) => line.replace(/^#+\s+/, "")) };
+  const isHeader = (line: string) => /^\s*(?:project|project_\w+|parent_project):/.test(line);
+  const about = dedent(lines.slice(start, first).filter((line) => !isHeader(line) || !line.includes("::")));
+  const properties = lines.slice(1, Math.max(1, start - 1)).filter((line) => line.trim() && !isHeader(line));
+  const rest = lines.slice(first).filter((line, i) => line.trim() && !tasks.some((t) => t.line <= first + i && first + i <= t.endLine));
+  return { about, rest: [...properties, ...rest].map((line) => line.trim().replace(/^#+\s+/, "")) };
 }
 
 /** Headings and other text that have no place in the parent note. */

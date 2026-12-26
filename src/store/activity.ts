@@ -4,7 +4,7 @@ import type { IsoDate, Project, TaskNode } from "../lib/types";
 export type ActivityLog = Record<string, Record<string, IsoDate>>;
 
 /** FNV-1a. A clash would only make a task seem to have changed earlier. */
-function hash(text: string): string {
+export function hash(text: string): string {
   let value = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) value = Math.imul(value ^ text.charCodeAt(i), 0x01000193);
   return (value >>> 0).toString(36);

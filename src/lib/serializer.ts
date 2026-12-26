@@ -6,7 +6,10 @@ type Value = FieldValues[FieldKey];
 
 /** The exact line. Unedited segments give back their original text. */
 export function serializeLine(line: ParsedLine): string {
-  return line.prefix + line.statusChar + line.afterStatus + line.segments.map((s) => s.raw).join("");
+  const text = line.segments.map((s) => s.raw).join("");
+  // An empty task may have no space after its box, which it needs before anything else.
+  const gap = line.afterStatus === "]" && /^\S/.test(text) ? " " : "";
+  return line.prefix + line.statusChar + line.afterStatus + gap + text;
 }
 
 function valueText(key: FieldKey, value: Value, style: FieldSegment["style"]): string {
@@ -21,7 +24,7 @@ function valueText(key: FieldKey, value: Value, style: FieldSegment["style"]): s
   return String(value);
 }
 function cleanName(name: string, style: FieldSegment["style"]): string {
-  const cleaned = style === "emoji" ? name.replace(/[#^[\]()\p{Extended_Pictographic}]/gu, "") : name;
+  const cleaned = style === "emoji" ? name.replace(/[#^[\]()\p{Extended_Pictographic}]/gu, "") : name.replace(/\[/g, "(").replace(/\]/g, ")");
   return cleaned.replace(/[,\r\n]/g, " ").trim();
 }
 
@@ -119,7 +122,8 @@ function newField(raw: string, key: FieldKey, style: FieldStyle = "emoji"): Fiel
 function insert(segments: Segment[], raw: string, key: FieldKey, style: FieldStyle): void {
   const lastField = segments.map((s) => s.kind).lastIndexOf("field");
   if (lastField >= 0) {
-    segments.splice(lastField + 1, 0, { kind: "text", raw: " " }, newField(raw, key, style));
+    const next = segments[lastField + 1];
+    segments.splice(lastField + 1, 0, space(), newField(raw, key, style), ...(/^\S/.test(next?.raw ?? "") ? [space()] : []));
     return;
   }
   append(segments, newField(raw, key, style));

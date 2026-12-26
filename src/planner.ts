@@ -25,6 +25,11 @@ export class Planner implements PlannerApi {
   /** Resolves when every note has been read once, so that a project that is still missing doesn't exist. */
   readonly ready: Promise<void>;
   private knownConflicts = "";
+  /** The text each project note was last read with. */
+  private readonly texts = new Map<string, string>();
+  /** The note being worked in, and when others were left: Obsidian reports a change up to 2 seconds later. */
+  private activePath: string | undefined;
+  private readonly leftAt = new Map<string, number>();
   /** Goes up with every edit and undo. */
   private edits = 0;
 
@@ -54,8 +59,16 @@ export class Planner implements PlannerApi {
     );
 
     const { vault, metadataCache, workspace } = this.app;
-    plugin.registerEvent(metadataCache.on("changed", (file, text, cache) => this.changed(file, text, cache)));
-    plugin.registerEvent(vault.on("delete", (file) => this.store.remove(file.path)));
+    plugin.registerEvent(metadataCache.on("changed", (file, text, cache) => void this.changed(file, text, cache)));
+    const follow = () => this.followActive();
+    plugin.registerEvent(workspace.on("file-open", follow));
+    plugin.registerEvent(workspace.on("active-leaf-change", follow));
+    plugin.registerEvent(
+      vault.on("delete", (file) => {
+        this.texts.delete(file.path);
+        this.store.remove(file.path);
+      }),
+    );
     plugin.registerEvent(
       vault.on("rename", (file, oldPath) => {
         this.store.rename(oldPath, file.path);
@@ -72,6 +85,7 @@ export class Planner implements PlannerApi {
 
   dispatch(intent: Intent): Promise<EditResult> {
     return this.enqueue(async () => {
+      await this.catchUp([intent]);
       const result = await this.run(intent, false);
       if (result.ok && result.shifted?.count) this.reportShift(result.shifted);
       return result;
@@ -81,6 +95,7 @@ export class Planner implements PlannerApi {
   /** Several edits as one step to undo. Stops at the first that fails. */
   dispatchAll(intents: Intent[]): Promise<EditResult> {
     return this.enqueue(async () => {
+      await this.catchUp(intents);
       let changed = false;
       for (const intent of intents) {
         const result = await this.run(intent, changed);
@@ -89,6 +104,11 @@ export class Planner implements PlannerApi {
       }
       return { ok: true, changed };
     });
+  }
+
+  /** What was typed just before an edit has its own consequences, which come first. */
+  private async catchUp(intents: Intent[]): Promise<void> {
+    for (const path of new Set(intents.flatMap(pathsOf))) await this.refresh(path, true);
   }
 
   private describeShift({ count, days }: Shift): string {
@@ -231,40 +251,66 @@ export class Planner implements PlannerApi {
       if (text === null) {
         this.store.remove(path);
         this.written.delete(path);
-      } else if (result.ok) this.store.update(path, text);
+      } else if (result.ok) this.index(path, text);
     }
     return result;
   }
 
   /** Brings the index in line with what is typed in the editor, before it is saved. */
-  async refresh(path: string): Promise<void> {
+  async refresh(path: string, queued = false): Promise<void> {
     await this.saveEditors(path);
     const file = this.app.vault.getFileByPath(path);
-    if (file) this.store.update(path, await this.app.vault.read(file));
+    if (!file) return;
+    const text = await this.app.vault.read(file);
+    if (this.texts.get(path) === text) return;
+    const before = this.store.getProject(path);
+    this.index(path, text);
+    if (this.isWorkedIn(path)) await this.editedByHand(before, this.store.getProject(path), queued);
+  }
+
+  private index(path: string, text: string, items?: ListItemRef[]): void {
+    this.store.update(path, text, items);
+    if (this.store.getProject(path)) this.texts.set(path, text);
+    else this.texts.delete(path);
+  }
+
+  private followActive(): void {
+    const path = this.app.workspace.getActiveFile()?.path;
+    if (this.activePath !== undefined && path !== this.activePath) this.leftAt.set(this.activePath, Date.now());
+    this.activePath = path;
+  }
+  private isWorkedIn(path: string): boolean {
+    return this.app.workspace.getActiveFile()?.path === path || Date.now() - (this.leftAt.get(path) ?? 0) < 5000;
   }
 
   async indexAll(): Promise<void> {
     const started = performance.now();
     await Promise.all(
       this.app.vault.getMarkdownFiles().map(async (file) => {
-        this.store.update(file.path, await this.app.vault.cachedRead(file));
+        this.index(file.path, await this.app.vault.cachedRead(file));
       }),
     );
     this.log(`indexed ${this.store.projects().length} projects in ${Math.round(performance.now() - started)} ms`);
   }
 
-  private changed(file: TFile, text: string, cache: CachedMetadata): void {
-    const ours = this.written.get(file.path) === text;
-    this.written.delete(file.path);
-    const before = this.store.getProject(file.path);
-    this.store.update(file.path, text, listItems(cache));
-    const after = this.store.getProject(file.path);
+  private async changed(file: TFile, text: string, cache: CachedMetadata): Promise<void> {
+    const { path } = file;
+    const written = this.written.get(path);
+    // After two quick changes, the first can be reported when the second is already written.
+    if (written !== undefined && written !== text && (await this.app.vault.read(file)) !== text) return;
+    this.written.delete(path);
+    const before = this.store.getProject(path);
+    this.index(path, text, listItems(cache));
     // Only for the note being worked in: a change synced from elsewhere was handled there.
-    if (ours || this.app.workspace.getActiveFile() !== file) return;
+    if (written !== text && this.isWorkedIn(path)) await this.editedByHand(before, this.store.getProject(path));
+  }
+
+  /** What a change typed or clicked in a note brings about. `queued` if it is already this edit's turn. */
+  private async editedByHand(before: Project | undefined, after: Project | undefined, queued = false): Promise<void> {
     this.watchEnds(before, after);
     if (before && after && before.meta.id !== after.meta.id) void this.followNewId(before.meta.id, after.meta.id);
     const ticked = tickedTasks(before, after);
-    if (before && ticked.length) void this.reconcile(before, ticked);
+    if (before && ticked.length) await this.reconcile(before, ticked, queued);
   }
 
   /** Sub-projects name their parent by its ID, so a changed one would leave them behind. */
@@ -289,22 +335,21 @@ export class Planner implements PlannerApi {
   }
 
   /** Finishes what ticking boxes in the note began: dates, parents and, if wanted, open subtasks. */
-  private async reconcile(before: Project, ticked: { task: Task; was: Status }[]): Promise<void> {
+  private async reconcile(before: Project, ticked: { task: Task; was: Status }[], queued: boolean): Promise<void> {
     const { path } = before;
+    const inTurn = (work: () => Promise<EditResult>) => (queued ? work() : this.enqueue(work));
     const tasks = ticked.map(({ task }) => ({ path, line: task.line, raw: task.parsed.raw, id: task.parsed.fields.id }));
-    const [first] = ticked;
-    const [ref] = tasks;
+    const asked = ticked.map(({ task, was }, i) => ({ ref: tasks[i], was, open: task.parsed.status === "done" ? this.openBelow(path, task.line) : 0 })).filter(({ open }) => open);
     let completeChildren = false;
-    if (first && ref && ticked.length === 1 && first.task.parsed.status === "done") {
-      const open = this.openBelow(path, first.task.line);
-      const answer = open ? await confirmChildren(this.app, open) : "only";
+    if (asked.length) {
+      const answer = await confirmChildren(this.app, asked.reduce((sum, { open }) => sum + open, 0));
       if (answer === "cancel") {
-        await this.dispatch({ type: "setStatus", task: ref, status: first.was });
-        return;
+        for (const { ref, was } of asked) if (ref) await inTurn(() => this.run({ type: "setStatus", task: ref, status: was }, false));
+        if (asked.length === ticked.length) return;
       }
       completeChildren = answer === "all";
     }
-    await this.enqueue(() => this.run({ type: "reconcile", path, tasks, completeChildren }, false, before));
+    await inTurn(() => this.run({ type: "reconcile", path, tasks, completeChildren }, false, before));
   }
 
   /** How many open subtasks a task has, at any depth. */

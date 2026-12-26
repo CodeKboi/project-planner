@@ -1,5 +1,6 @@
 import { t } from "../lib/i18n";
 import type { EditResult, Intent } from "../lib/types";
+import { hash } from "../store/activity";
 import { EditError, type WriteContext } from "./apply";
 import { applyAcross, type FileChange, pathsOf } from "./transfer";
 
@@ -19,9 +20,10 @@ interface LineStep {
   start: number;
   before: string[];
   after: string[];
-  /** Neighbouring lines; undefined at the edge of the note. */
-  above: string | undefined;
-  below: string | undefined;
+  /** The lines around it, see `around`. */
+  near: (string | undefined)[];
+  /** Of the whole note after the edit. While it is the same, the lines are where they were. */
+  textAfter: string;
 }
 /** A note that was created or removed as a whole. */
 interface FileStep {
@@ -182,6 +184,12 @@ function revertAll(steps: UndoStep[], read: (path: string) => string): FileChang
   return [...now].map(([path, after]) => ({ path, before: original.get(path) ?? null, after }));
 }
 
+/** The lines directly above and below a range, and the nearest ones with text. Undefined at the edge of the note. */
+function around(lines: string[], from: number, to: number): (string | undefined)[] {
+  const hasText = (line: string) => line.trim() !== "";
+  return [lines[from - 1], lines[to], lines.slice(0, from).reverse().find(hasText), lines.slice(to).find(hasText)];
+}
+
 function diff(path: string, before: string, after: string): LineStep {
   const [a, b] = [before.split("\n"), after.split("\n")];
   const shortest = Math.min(a.length, b.length);
@@ -190,22 +198,21 @@ function diff(path: string, before: string, after: string): LineStep {
   let tail = 0;
   while (tail < shortest - start && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
   return {
-    path, start, before: a.slice(start, a.length - tail), after: b.slice(start, b.length - tail),
-    above: a[start - 1], below: tail ? a[a.length - tail] : undefined,
+    path, textAfter: hash(after), start, before: a.slice(start, a.length - tail), after: b.slice(start, b.length - tail),
+    near: around(b, start, b.length - tail),
   };
 }
 
 function revert(text: string, step: LineStep): string {
   const lines = text.split("\n");
-  const matches = (at: number) => step.after.every((line, i) => lines[at + i] === line);
-  const surrounded = (at: number) => lines[at - 1] === step.above && lines[at + step.after.length] === step.below;
-
-  let at = -1;
-  if (matches(step.start) && (step.after.length > 0 || surrounded(step.start))) at = step.start;
-  else {
-    // The note has shifted. Only an unmistakable match will do.
-    const found = lines.map((_, i) => i).filter((i) => matches(i) && (step.after.length ? step.after.some((l) => l.trim()) : surrounded(i)));
-    if (found.length === 1) at = found[0] ?? -1;
+  let at = step.start;
+  if (hash(text) !== step.textAfter) {
+    // The note was changed elsewhere since. Only an unmistakable place will do.
+    const places = [...lines.keys(), lines.length].filter((at) => step.after.every((line, i) => lines[at + i] === line));
+    const likeness = (at: number) => around(lines, at, at + step.after.length).filter((line, i) => line === step.near[i]).length;
+    const hasText = step.after.some((line) => line.trim());
+    const likely = places.filter((at) => (hasText ? places.length === 1 || likeness(at) > 0 : likeness(at) === 4));
+    at = likely.length === 1 ? (likely[0] ?? -1) : -1;
   }
   if (at < 0) throw new EditError(t("The note has changed since that edit, so it can't be undone."));
   lines.splice(at, step.after.length, ...step.before);

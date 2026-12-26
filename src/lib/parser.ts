@@ -7,10 +7,12 @@ import {
 
 type StatusChars = Record<Status, string>;
 
-const CHECKBOX = /^(([ \t]*)(?:[-*+]|\d+[.)])[ \t]+\[)([^\r\n])(\](?:\s+|$))([\s\S]*)$/u;
-const LIST_ITEM = /^([ \t]*)(?:[-*+]|\d+[.)])(?:[ \t]|$)/;
+const CHECKBOX = /^(([ \t]*)(?:[-*+]|\d+[.)])[ \t]+\[)([^\r\n])(\](?:[^\S\r\n]+|(?=\r?$)))([\s\S]*)$/u;
+const LIST_ITEM = /^([ \t]*)([-*+]|\d+[.)])(?:[ \t]|$)/;
 const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?\s*$/;
-const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})/;
+const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}(?=[^`]*$)|~{3,})/;
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}\s*$/;
+const HEADER = /^\s*(project|project_name|project_color|project_status|parent_project)::(.*?)\r?$/;
 
 /** Stands in for characters that must not be read as syntax (code, links). */
 const MASK = "\u0001";
@@ -149,6 +151,12 @@ export function columns(line: string): number {
   return width;
 }
 
+/** The indentation an item needs to be nested in the list item on this line. Null if it isn't one. */
+export function nestedFrom(line: string): number | null {
+  const marker = LIST_ITEM.exec(line)?.[2];
+  return marker === undefined ? null : columns(line) + marker.length + 1;
+}
+
 /** Index after the closing `---`, or 0 without frontmatter. */
 function frontmatterEnd(lines: string[]): number {
   if (lines[0]?.trimEnd() !== "---") return 0;
@@ -157,7 +165,7 @@ function frontmatterEnd(lines: string[]): number {
 }
 
 /** Marks frontmatter, fenced code and `%%` comments, where nothing counts as a task or heading. */
-function inertLines(lines: string[]): boolean[] {
+export function inertLines(lines: string[]): boolean[] {
   const inert = lines.map(() => false);
   const start = frontmatterEnd(lines);
   inert.fill(true, 0, start);
@@ -186,23 +194,23 @@ function inertLines(lines: string[]): boolean[] {
 /** Finds list items the way Obsidian's metadata cache reports them. */
 function scanListItems(lines: string[], inert: boolean[]): ListItemRef[] {
   const items: ListItemRef[] = [];
-  let open: { line: number; width: number }[] = [];
+  let open: { line: number; from: number }[] = [];
   let root = 0;
   lines.forEach((line, i) => {
     if (inert[i] || blank(line)) return;
     const width = columns(line);
-    if (!LIST_ITEM.test(line)) {
-      // Unindented text after a gap, or any heading, ends the list.
-      if (HEADING.test(line) || line.startsWith(">") || (width === 0 && blank(lines[i - 1] ?? ""))) open = [];
+    const from = nestedFrom(line);
+    if (from === null) {
+      // Unindented text after a gap, or any heading or rule, ends the list.
+      if (HEADING.test(line) || (width === 0 && RULE.test(line)) || line.startsWith(">") || (width === 0 && blank(lines[i - 1] ?? ""))) open = [];
       return;
     }
     if (!open.length && width >= 4) return;
-    // One extra space is not enough to nest in Markdown.
-    open = open.filter((item) => width > item.width + 1);
+    open = open.filter((item) => width >= item.from);
     const parent = open[open.length - 1];
     if (!parent && !items.some((item) => item.line >= root && item.parent === -root)) root = i;
     items.push({ line: i, parent: parent ? parent.line : -root, task: CHECKBOX.exec(line)?.[3] });
-    open.push({ line: i, width });
+    open.push({ line: i, from });
   });
   return items;
 }
@@ -210,12 +218,14 @@ function scanListItems(lines: string[], inert: boolean[]): ListItemRef[] {
 /** Last line that belongs to the item at `start`, leaving out trailing blank lines. */
 function blockEnd(lines: string[], inert: boolean[], start: number): number {
   const width = columns(lines[start] ?? "");
+  const from = nestedFrom(lines[start] ?? "") ?? width + 1;
   let end = start;
   for (let i = start + 1; i < lines.length; i++) {
     const line = lines[i] ?? "";
     if (blank(line)) continue;
-    const lazy = i === end + 1 && !inert[i] && !LIST_ITEM.test(line) && !HEADING.test(line) && !/^\s*(?:>|```|~~~|%%)/.test(line);
-    if (columns(line) <= width && !lazy) break;
+    const isItem = !inert[i] && LIST_ITEM.test(line);
+    const lazy = i === end + 1 && !inert[i] && !isItem && !HEADING.test(line) && !RULE.test(line) && !FENCE.test(line) && !/^\s*(?:>|%%)/.test(line);
+    if (columns(line) < (isItem ? from : width + 1) && !lazy) break;
     end = i;
   }
   return end;
@@ -280,6 +290,16 @@ export function parseMilestones(text: string): FoundMilestone[] {
   return findMilestones(lines.slice(0, Math.max(0, frontmatterEnd(lines) - 1)));
 }
 
+/** The last line of the frontmatter and `project::` fields, above which no task may go. -1 without them. */
+export function headerEnd(lines: string[]): number {
+  let end = frontmatterEnd(lines) - 1;
+  for (let i = end + 1; i < Math.min(10, lines.length); i++) {
+    if (CHECKBOX.test(lines[i] ?? "")) break;
+    if (HEADER.test(lines[i] ?? "")) end = i;
+  }
+  return end;
+}
+
 /** Reads the `project::` header. Null if the note is not a project. */
 export function parseProjectMeta(text: string): ProjectMeta | null {
   const lines = text.split("\n");
@@ -294,7 +314,7 @@ export function parseProjectMeta(text: string): ProjectMeta | null {
   for (let i = front; i < Math.min(10, lines.length); i++) {
     const line = lines[i] ?? "";
     if (CHECKBOX.test(line)) break;
-    if (!inert[i]) read(line, /^\s*(project|project_name|project_color|project_status|parent_project)::(.*?)\r?$/);
+    if (!inert[i]) read(line, HEADER);
   }
   for (const line of lines.slice(1, Math.max(front - 1, 1))) read(line, /^(project|project_name|project_color|project_status|parent_project):\s(.*?)\r?$/);
 
