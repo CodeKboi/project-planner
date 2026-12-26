@@ -12,10 +12,19 @@ import {
 import { parseNote } from "../lib/parser";
 import { setFields } from "../lib/serializer";
 import { isInCodeBlock, suggest, type Suggestion } from "../lib/suggest";
-import type { IsoDate, Task, TaskStore } from "../lib/types";
+import type { IsoDate, Shift, Task, TaskStore } from "../lib/types";
 import type { PlannerSettings } from "../settings/settings";
+import { shiftAfterTyping } from "../writer/apply";
 
 const CHECKBOX = /^\s*(?:[-*+]|\d+[.)])\s+\[.{1,2}\]\s/;
+
+/** What is known about end dates that are being changed by hand. */
+export interface EndDates {
+  /** The end a task had before the typing began. */
+  before(path: string, raw: string): IsoDate | undefined;
+  /** Told when a picked date moved the tasks downstream along. */
+  shifted(path: string, shift: Shift): void;
+}
 
 /** Offers fields and their values while a task line is typed. */
 export class FieldSuggest extends EditorSuggest<Suggestion> {
@@ -31,6 +40,7 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
     private readonly store: TaskStore,
     private readonly getSettings: () => PlannerSettings,
     private readonly saveSettings: () => Promise<void>,
+    private readonly ends: EndDates,
   ) {
     super(plugin.app);
   }
@@ -84,9 +94,16 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
       });
     }
     const before = editor.getLine(line);
-    this.finished = continues ? null : before.slice(0, from) + text + before.slice(to);
+    const after = before.slice(0, from) + text + before.slice(to);
+    this.finished = continues ? null : after;
+    const { syntax, subtasks, gantt } = this.getSettings();
+    const { lines, shifted } = shiftAfterTyping(editor.getValue(), line, after, this.ends.before(context.file.path, before), {
+      syntax, today: localToday(), writeRollups: subtasks.writeRollups, workingDays: gantt.workingDays,
+    });
+    for (const other of lines) changes.push(changeWithin(other.line, other.before, other.after));
     // As an input event it is an undo step of its own and reopens the pop-up for the values.
     editor.transaction({ changes, selection: { from: { line, ch: from + text.length } } }, "input.autocomplete");
+    if (shifted) this.ends.shifted(context.file.path, shifted);
   }
 
   /** Obsidian calls this for Esc only, unlike `close`. It is missing from the published types. */
@@ -124,6 +141,15 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
       10_000,
     );
   }
+}
+
+/** Replaces only the part of a line that differs. */
+function changeWithin(line: number, before: string, after: string): EditorChange {
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start++;
+  let tail = 0;
+  while (tail < Math.min(before.length, after.length) - start && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  return { from: { line, ch: start }, to: { line, ch: before.length - tail }, text: after.slice(start, after.length - tail) };
 }
 
 function localToday(): IsoDate {

@@ -2,14 +2,16 @@ import { makeId } from "../lib/ids";
 import { parseNote } from "../lib/parser";
 import { setTitle } from "../lib/serializer";
 import { subtree } from "../lib/tree";
-import type { FieldEdits, Intent, TaskNode } from "../lib/types";
-import { applyIntent, NoteEdit, withRollups, type WriteContext } from "./apply";
+import type { FieldEdits, Intent, Shift, TaskNode } from "../lib/types";
+import { NoteEdit, runIntent, withRollups, type WriteContext } from "./apply";
 
 /** A note before and after an edit. Null means it doesn't exist. */
 export interface FileChange {
   path: string;
   before: string | null;
   after: string | null;
+  /** Tasks that moved along with the edit. */
+  shifted?: Shift;
 }
 
 /** The notes an intent reads and writes, the one that receives tasks first. */
@@ -49,7 +51,8 @@ export function applyAcross(intent: Intent, read: (path: string) => string, cont
     }
   }
   const [path = ""] = pathsOf(intent);
-  return [{ path, before: read(path), after: applyIntent(read(path), intent, context) }];
+  const { text, shifted } = runIntent(read(path), intent, context);
+  return [{ path, before: read(path), after: text, ...(shifted && { shifted }) }];
 }
 
 /* ---------- moving to another note ---------- */

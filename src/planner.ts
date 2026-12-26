@@ -27,6 +27,8 @@ export class Planner implements PlannerApi {
 
   /** End dates before they were changed by hand, by note and task, for "Reschedule dependents". */
   private readonly oldEnds = new Map<string, IsoDate>();
+  /** Notes in which a picked date has already shifted the dependents. */
+  private readonly shiftedInEditor = new Set<string>();
   private readonly saveSoon: () => void;
 
   constructor(plugin: Plugin, private readonly settings: () => PlannerSettings, save: () => Promise<void>) {
@@ -84,10 +86,14 @@ export class Planner implements PlannerApi {
     });
   }
 
-  private reportShift({ count, days }: Shift): void {
+  private describeShift({ count, days }: Shift): string {
     const unit = `${this.settings().gantt.workingDays ? "working " : ""}${Math.abs(days) === 1 ? "day" : "days"}`;
+    return `Moved ${count} dependent ${count === 1 ? "task" : "tasks"} by ${days > 0 ? "+" : "−"}${Math.abs(days)} ${unit}.`;
+  }
+
+  private reportShift(shift: Shift): void {
     const content = createFragment((el) => {
-      el.createSpan({ text: `Moved ${count} dependent ${count === 1 ? "task" : "tasks"} by ${days > 0 ? "+" : "−"}${Math.abs(days)} ${unit}. ` });
+      el.createSpan({ text: `${this.describeShift(shift)} ` });
       const button = el.createEl("button", { text: "Undo" });
       const edit = this.edits;
       button.addEventListener("click", () => {
@@ -105,15 +111,41 @@ export class Planner implements PlannerApi {
     return this.oldEnds.get(endKey(task.path, task.id, parseLine(task.raw)?.title));
   }
 
+  /** Shifts what is downstream of a task whose end was changed by hand. */
+  async rescheduleDependents(path: string, node: TaskNode, oldEnd: IsoDate): Promise<EditResult> {
+    const { line, parsed } = node.task;
+    const result = await this.dispatch({ type: "rescheduleDependents", task: { path, line, raw: parsed.raw, id: parsed.fields.id }, oldEnd });
+    // What waits on its parents has shifted as well.
+    if (result.ok) for (let next: TaskNode | null = node; next; next = next.parent) this.oldEnds.delete(endKeyOf(path, next));
+    return result;
+  }
+
+  /** For dates picked in the editor, which shift tasks there. */
+  readonly typedEnds = {
+    before: (path: string, raw: string): IsoDate | undefined => {
+      const task = parseLine(raw);
+      if (!task) return undefined;
+      const key = endKey(path, task.fields.id, task.title);
+      // The store may still have the note from before the old date was deleted.
+      const stored = [...(this.store.getProject(path)?.tree.byLine.values() ?? [])].find((node) => endKeyOf(path, node) === key);
+      return this.oldEnds.get(key) ?? stored?.rollup.end;
+    },
+    shifted: (path: string, shift: Shift): void => {
+      this.shiftedInEditor.add(path);
+      new Notice(`${this.describeShift(shift)} Undo in the editor takes it back.`);
+    },
+  };
+
   /** Remembers end dates that are changed or removed by hand. */
   private watchEnds(before: Project | undefined, after: Project | undefined): void {
     if (!before || !after) return;
-    const key = ({ task }: TaskNode) => endKey(after.path, task.parsed.fields.id, task.parsed.title);
+    const key = (node: TaskNode) => endKeyOf(after.path, node);
+    const applied = this.shiftedInEditor.delete(after.path);
     const old = new Map([...before.tree.byLine.values()].map((node) => [key(node), node.rollup.end]));
     for (const node of after.tree.byLine.values()) {
       const was = this.oldEnds.get(key(node)) ?? old.get(key(node));
       const { end } = node.rollup;
-      if (was === undefined || was === end) this.oldEnds.delete(key(node));
+      if (was === undefined || was === end || (applied && end !== old.get(key(node)))) this.oldEnds.delete(key(node));
       else this.oldEnds.set(key(node), was);
     }
   }
@@ -319,6 +351,8 @@ export class Planner implements PlannerApi {
 }
 
 const endKey = (path: string, id: string | undefined, title = "") => JSON.stringify([path, id === undefined ? title : { id }]);
+
+const endKeyOf = (path: string, { task }: TaskNode) => endKey(path, task.parsed.fields.id, task.parsed.title);
 
 /** Whether every task that counts is done. Undefined if there are none, or no project. */
 function isComplete(project: Project | undefined): boolean | undefined {

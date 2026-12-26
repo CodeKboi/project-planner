@@ -1,8 +1,10 @@
+import { daysBetween, isIsoDate } from "../lib/dates";
 import { makeId } from "../lib/ids";
-import { parseNote } from "../lib/parser";
+import { parseLine, parseMilestones, parseNote } from "../lib/parser";
+import { cascade, type Move, moveOf, readableEnd, replaceDates, type RescheduleOptions, shiftedDates } from "../lib/reschedule";
 import { setFields, setStatus, setTag, setTitle, stamp } from "../lib/serializer";
 import { buildTree, subtree } from "../lib/tree";
-import type { FieldEdits, Intent, IsoDate, NewTask, Status, SyntaxOptions, Task, TaskChange, TaskNode, TaskRef, TaskTree } from "../lib/types";
+import type { FieldEdits, Intent, IsoDate, Milestone, NewTask, Shift, Status, SyntaxOptions, Task, TaskChange, TaskNode, TaskRef, TaskTree } from "../lib/types";
 
 export interface WriteContext {
   syntax: SyntaxOptions;
@@ -19,12 +21,20 @@ export class EditError extends Error {}
 /** Intents that touch one note only. The others are in transfer.ts. */
 export type LocalIntent = Exclude<Intent, { type: "promote" | "mergeBack" }>;
 
+/** A note's new text, and what moved along with the edit. */
+export interface Applied {
+  text: string;
+  shifted?: Shift;
+}
+
+export const applyIntent = (text: string, intent: LocalIntent, context: WriteContext): string => runIntent(text, intent, context).text;
+
 /** Applies one intent to a note's text. Pure; throws EditError and changes nothing if it can't. */
-export function applyIntent(text: string, intent: LocalIntent, context: WriteContext): string {
+export function runIntent(text: string, intent: LocalIntent, context: WriteContext): Applied {
   const note = new NoteEdit(text, context);
   switch (intent.type) {
     case "edit":
-      note.edit(note.find(intent.task), intent);
+      note.editAndFollow(note.find(intent.task), intent);
       break;
     case "setStatus":
       note.setStatus(note.find(intent.task), intent.status, intent.completeChildren);
@@ -71,16 +81,22 @@ export function applyIntent(text: string, intent: LocalIntent, context: WriteCon
       note.place(note.find(intent.task), note.find(intent.beside), intent.position);
       break;
     case "moveTask":
-      return withRollups(note.moveToSection(note.find(intent.task), intent.to.section, intent.change), context);
+      return note.result(note.moveToSection(note.find(intent.task), intent.to.section, intent.change));
     case "shiftTask":
+      note.shift(note.find(intent.task), intent.days);
+      break;
     case "rescheduleDependents":
+      note.rescheduleDependents(note.find(intent.task), intent.oldEnd);
+      break;
     case "acceptDates":
+      for (const { task, start, end } of intent.dates) note.acceptDates(note.find(task), start, end);
+      break;
     case "moveMilestone":
-      throw new Error("not implemented");
+      return { text: moveMilestone(text, intent.milestone, intent.date) };
     case "setParentProject":
-      return setParentProject(text, intent.id);
+      return { text: setParentProject(text, intent.id) };
   }
-  return withRollups(note.text(), context);
+  return note.result(note.text());
 }
 
 const isOpen = (status: Status) => status === "todo" || status === "in-progress";
@@ -93,14 +109,52 @@ function setParentProject(text: string, id: string): string {
   return text.replace(pattern, (_, key: string, _old: string, end: string) => key + id + end);
 }
 
+/** Replaces the date of a milestone in the frontmatter, and nothing else. */
+function moveMilestone(text: string, { line, raw, name }: Milestone, date: IsoDate): string {
+  if (!isIsoDate(date)) throw new EditError(`"${date}" is not a date.`);
+  // Dates are often alike, so the line alone could be that of another milestone by now.
+  const same = parseMilestones(text).filter((other) => other.raw === raw && other.name === name);
+  const target = same.find((other) => other.line === line) ?? (same.length === 1 ? same[0] : undefined);
+  if (!target) throw new EditError("The milestone changed in the note, so nothing was written. Try again.");
+  const lines = text.split("\n");
+  lines[target.line] = raw.slice(0, target.column) + date + raw.slice(target.column + target.date.length);
+  return lines.join("\n");
+}
+
+export interface TypedShift {
+  lines: { line: number; before: string; after: string }[];
+  shifted?: Shift;
+}
+/**
+ * What moves along when a line of the text in an editor is replaced by `typed`, apart from that line.
+ * `oldEnd` is the end from before the typing began: by now the old date is usually deleted.
+ */
+export function shiftAfterTyping(text: string, line: number, typed: string, oldEnd: IsoDate | undefined, context: WriteContext): TypedShift {
+  const old = text.split("\n", line + 1)[line] ?? "";
+  const [before, after] = [parseLine(old)?.fields, parseLine(typed)?.fields];
+  // Most picks aren't dates, and need no look at the rest of the note.
+  if (!before || !after || !oldEnd || (["start", "end", "due"] as const).every((key) => before[key] === after[key])) return { lines: [] };
+  const note = new NoteEdit(text, context);
+  const task = note.node({ line }).task;
+  note.update(line, () => typed);
+  note.followFrom(task, oldEnd);
+  const lines = text.split("\n").flatMap((raw, i) => {
+    const now = note.lines[i] ?? "";
+    return i === line || now === raw ? [] : [{ line: i, before: raw, after: now }];
+  });
+  return { lines, shifted: note.shifted };
+}
+
 /** Brings parents' own progress and dates in line with their subtasks, if the user wants that. */
 export function withRollups(text: string, context: WriteContext): string {
   if (!context.writeRollups) return text;
   const lines = text.split("\n");
   const { tasks } = parseNote(text, undefined, context.syntax.statusChars);
   const parents = [...buildTree(tasks).byLine.values()].filter((node) => node.rollup.childTotal > 0);
-  // Without their own dates, so that the span of the subtasks shows.
-  const isParent = new Set(parents.map((node) => node.task.line));
+  // Without their own dates, so that the span of the subtasks shows. Those that have none keep theirs.
+  const hasDates = (node: TaskNode): boolean =>
+    node.children.some((child) => child.task.parsed.status !== "cancelled" && (child.rollup.start !== undefined || child.rollup.end !== undefined || hasDates(child)));
+  const isParent = new Set(parents.filter(hasDates).map((node) => node.task.line));
   const bare = tasks.map((task) => {
     if (!isParent.has(task.line)) return task;
     return { ...task, parsed: { ...task.parsed, fields: { ...task.parsed.fields, start: undefined, end: undefined } } };
@@ -125,6 +179,8 @@ export class NoteEdit {
   readonly lines: string[];
   readonly note;
   readonly tree: TaskTree;
+  /** Tasks that moved along with the edit. */
+  shifted?: Shift;
 
   constructor(text: string, private readonly context: WriteContext) {
     this.note = this.parse(text);
@@ -134,6 +190,12 @@ export class NoteEdit {
 
   text(): string {
     return this.lines.join("\n");
+  }
+
+  /** Roll-ups come last, so that they include the shifted dates. */
+  result(text: string): Applied {
+    const after = withRollups(text, this.context);
+    return this.shifted ? { text: after, shifted: this.shifted } : { text: after };
   }
 
   private parse(text: string) {
@@ -151,7 +213,7 @@ export class NoteEdit {
     throw new EditError("The task changed in the note, so nothing was written. Try again.");
   }
 
-  node(task: Task): TaskNode {
+  node(task: { line: number }): TaskNode {
     const node = this.tree.byLine.get(task.line);
     if (!node) throw new EditError("The task could not be found.");
     return node;
@@ -185,6 +247,89 @@ export class NoteEdit {
     if (!change.fields) return;
     this.setFields(task, change.fields);
     if (change.fields.dependsOn || change.fields.parent) this.refuseNewCycles();
+  }
+
+  /** An edit whose change of dates shifts the tasks downstream. */
+  editAndFollow(task: Task, change: TaskChange): void {
+    this.edit(task, change);
+    const { start, end, due } = change.fields ?? {};
+    if (start !== undefined || end !== undefined || due !== undefined) this.follow(task);
+  }
+
+  /* ---------- dates ---------- */
+
+  private get rescheduling(): RescheduleOptions {
+    return { workingDays: this.context.workingDays ?? false, writeRollups: this.context.writeRollups };
+  }
+
+  /** The tasks as their lines are now, as long as no lines were added, moved or indented. */
+  private currentTree(): TaskTree {
+    return buildTree(this.note.tasks.map((task) => {
+      const raw = this.lines[task.line] ?? "";
+      const parsed = raw === task.parsed.raw ? task.parsed : parseLine(raw, this.context.syntax.statusChars);
+      return parsed ? { ...task, parsed } : task;
+    }));
+  }
+
+  private apply(tree: TaskTree, move: Move): void {
+    const { edits, shifted } = cascade(tree, move, this.rescheduling);
+    for (const [{ task }, dates] of edits) this.update(task.line, () => replaceDates(task.parsed, dates));
+    this.shifted = shifted;
+  }
+
+  /** Shifts what is downstream of a task whose line was changed, by the change of its end. */
+  follow(task: Task): void {
+    const tree = this.currentTree();
+    const root = tree.byLine.get(task.line);
+    // Both ends are worked out from the tree of now, so that only the dates count and not, say, a new status.
+    const move = root && moveOf(root, task.parsed, this.rescheduling);
+    if (move) this.apply(tree, move);
+  }
+
+  /** Same, with a known old end instead of the one in the note. */
+  followFrom(task: Task, oldEnd: IsoDate): void {
+    const tree = this.currentTree();
+    const root = tree.byLine.get(task.line);
+    const end = root && readableEnd(root, root.task.parsed, this.rescheduling);
+    const days = end ? daysBetween(oldEnd, end, this.rescheduling.workingDays) : 0;
+    if (root && days) this.apply(tree, { root, days, oldEnd, withSubtree: false });
+  }
+
+  shift(task: Task, days: number): void {
+    if (!days) return;
+    const node = this.node(task);
+    const { fields, invalid } = task.parsed;
+    const { workingDays } = this.rescheduling;
+    const edits = shiftedDates(fields, days, workingDays);
+    // It ends on its due date, which stays, so from now on it needs an end of its own.
+    if (!fields.end && !invalid.includes("end") && !node.rollup.datesRolledUp) {
+      const { end } = shiftedDates({ end: fields.due }, days, workingDays);
+      if (end) edits.end = end;
+    }
+    const canMove = ({ task: { parsed } }: TaskNode) => isOpen(parsed.status) && Object.keys(shiftedDates(parsed.fields, days, workingDays)).length > 0;
+    if (!Object.keys(edits).length && !subtree(node).some((other) => other !== node && canMove(other))) {
+      throw new EditError("The task has no dates to move.");
+    }
+    this.setFields(task, edits);
+    const tree = this.currentTree();
+    const root = tree.byLine.get(task.line);
+    if (root) this.apply(tree, { root, days, oldEnd: readableEnd(root, task.parsed, this.rescheduling), withSubtree: true });
+  }
+
+  rescheduleDependents(task: Task, oldEnd: IsoDate): void {
+    const root = this.node(task);
+    const end = readableEnd(root, task.parsed, this.rescheduling);
+    if (!end || !isIsoDate(oldEnd)) throw new EditError("The task has no end date to go by.");
+    const days = daysBetween(oldEnd, end, this.rescheduling.workingDays);
+    if (days) this.apply(this.tree, { root, days, oldEnd, withSubtree: false });
+  }
+
+  acceptDates(task: Task, start: IsoDate, end: IsoDate): void {
+    const { fields, invalid, title } = task.parsed;
+    if ((["start", "end", "due"] as const).some((key) => fields[key] !== undefined || invalid.includes(key))) {
+      throw new EditError(`"${title}" has a date in the note by now, so nothing was written. Try again.`);
+    }
+    this.setFields(task, { start, end });
   }
 
   /* ---------- status ---------- */
@@ -255,7 +400,7 @@ export class NoteEdit {
   refuseNewCycles(): void {
     const cycles = (tree: TaskTree) => tree.warnings.filter((w) => w.kind === "dependency-cycle" || w.kind === "parent-cycle");
     const before = new Set(cycles(this.tree).map((w) => `${w.kind}:${w.line}`));
-    const after = cycles(buildTree(this.parse(this.lines.join("\n")).tasks));
+    const after = cycles(buildTree(this.parse(this.text()).tasks));
     if (after.some((w) => !before.has(`${w.kind}:${w.line}`))) {
       throw new EditError("That link would make tasks wait on each other in a circle.");
     }
@@ -377,7 +522,7 @@ export class NoteEdit {
 
   /** Moves the subtree under a heading of this note, and returns the new text. */
   moveToSection(task: Task, section: string | null | undefined, change?: TaskChange): string {
-    if (change) this.edit(task, change);
+    if (change) this.editAndFollow(task, change);
     if (section !== undefined && section === task.section) return this.text();
     const parent = this.note.tasks.find((t) => t.line === task.nestedUnder);
     // Under another heading only a link can keep it with its parent.

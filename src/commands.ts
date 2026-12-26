@@ -89,7 +89,7 @@ export function registerCommands(plugin: Plugin, actions: Actions, settings: () 
       new Notice("This task's end date hasn't been changed by hand since Obsidian started, so there is nothing to apply.");
       return;
     }
-    const result = await planner.dispatch({ type: "rescheduleDependents", task: actions.ref(task.path, node), oldEnd });
+    const result = await planner.rescheduleDependents(task.path, node, oldEnd);
     if (result.ok && !result.shifted?.count) new Notice("No open, dated tasks wait on this one.");
   });
   onTask("set-progress", "Set progress", async (task) => {

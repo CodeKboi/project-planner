@@ -1,4 +1,5 @@
 import { KEY_BY_DATAVIEW, readValue } from "./fields";
+import { findMilestones, type FoundMilestone } from "./milestones";
 import {
   DEFAULT_SYNTAX, type FieldKey, type FieldSegment, type FieldValues, type ListItemRef, type ParsedLine, type ParsedNote,
   type ProjectMeta, type Segment, type Status, type Task,
@@ -273,6 +274,12 @@ function findIndentUnit(lines: string[], items: ListItemRef[]): string {
 
 export const isProjectId = (id: string): boolean => /^[a-z0-9]+(?:-+[a-z0-9]+)*$/.test(id);
 
+/** The milestones in a note's frontmatter, with the place of each date. */
+export function parseMilestones(text: string): FoundMilestone[] {
+  const lines = text.split("\n");
+  return findMilestones(lines.slice(0, Math.max(0, frontmatterEnd(lines) - 1)));
+}
+
 /** Reads the `project::` header. Null if the note is not a project. */
 export function parseProjectMeta(text: string): ProjectMeta | null {
   const lines = text.split("\n");
@@ -287,9 +294,9 @@ export function parseProjectMeta(text: string): ProjectMeta | null {
   for (let i = front; i < Math.min(10, lines.length); i++) {
     const line = lines[i] ?? "";
     if (CHECKBOX.test(line)) break;
-    if (!inert[i]) read(line, /^\s*(project|project_name|project_color|project_status|parent_project)::(.*)$/);
+    if (!inert[i]) read(line, /^\s*(project|project_name|project_color|project_status|parent_project)::(.*?)\r?$/);
   }
-  for (const line of lines.slice(1, Math.max(front - 1, 1))) read(line, /^(project|project_name|project_color|project_status|parent_project):\s(.*)$/);
+  for (const line of lines.slice(1, Math.max(front - 1, 1))) read(line, /^(project|project_name|project_color|project_status|parent_project):\s(.*?)\r?$/);
 
   const id = values.get("project");
   if (!id || !isProjectId(id)) return null;
@@ -299,6 +306,8 @@ export function parseProjectMeta(text: string): ProjectMeta | null {
   if (color) meta.color = color;
   if (status) meta.status = status;
   if (parentProject) meta.parentProject = parentProject;
+  const milestones = parseMilestones(text).map(({ name, date, line, raw }) => ({ name, date, line, raw }));
+  if (milestones.length) meta.milestones = milestones;
   return meta;
 }
 

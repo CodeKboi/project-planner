@@ -49,13 +49,15 @@ export class Writer {
   /** With `join`, undo takes the edit back together with the one before. */
   dispatch(intent: Intent, { join = false } = {}): Promise<EditResult> {
     return this.enqueue(async () => {
-      const steps = await this.apply(pathsOf(intent), (read) => applyAcross(intent, read, this.context()));
+      const changes = await this.apply(pathsOf(intent), (read) => applyAcross(intent, read, this.context()));
+      const steps = changes.map(toStep);
       if (!steps.length) return { ok: true, changed: false };
       const last = this.history[this.history.length - 1];
       if (join && last) last.push(...steps);
       else this.history.push(steps);
       if (this.history.length > UNDO_LIMIT) this.history.shift();
-      return { ok: true, changed: true };
+      const shifted = changes.find((change) => change.shifted)?.shifted;
+      return shifted ? { ok: true, changed: true, shifted } : { ok: true, changed: true };
     });
   }
 
@@ -76,8 +78,8 @@ export class Writer {
     for (const step of this.history.flat()) if (step.path === oldPath) step.path = path;
   }
 
-  /** Works out the changes and writes them. With one note this is atomic; with more, a failure puts the others back. */
-  private async apply(paths: string[], plan: (read: (path: string) => string) => FileChange[]): Promise<UndoStep[]> {
+  /** Works out the changes, writes them and returns those that made a difference. With one note this is atomic; with more, a failure puts the others back. */
+  private async apply(paths: string[], plan: (read: (path: string) => string) => FileChange[]): Promise<FileChange[]> {
     const [only] = paths;
     let changes: FileChange[] = [];
     if (paths.length === 1 && only !== undefined) {
@@ -98,7 +100,7 @@ export class Writer {
       });
       await this.commit(changes);
     }
-    return changes.filter((change) => change.before !== change.after).map(toStep);
+    return changes.filter((change) => change.before !== change.after);
   }
 
   private async commit(changes: FileChange[]): Promise<void> {

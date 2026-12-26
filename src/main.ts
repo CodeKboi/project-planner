@@ -19,7 +19,7 @@ export default class ProjectPlannerPlugin extends Plugin {
     const planner = new Planner(this, settings, save);
     const actions = new Actions(this.app, planner, await this.watchForNewBuild());
     registerCommands(this, actions, settings);
-    this.registerEditorSuggest(new FieldSuggest(this, planner.store, settings, save));
+    this.registerEditorSuggest(new FieldSuggest(this, planner.store, settings, save, planner.typedEnds));
     this.registerView(BOARD_VIEW, (leaf) => new BoardView(leaf, actions, settings, save));
     this.registerHoverLinkSource(BOARD_VIEW, { display: "Board", defaultMod: true });
     this.registerView(GRAPH_VIEW, (leaf) => new GraphView(leaf, actions, settings));

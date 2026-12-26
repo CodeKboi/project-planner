@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseLine, parseNote, parseProjectMeta } from "../src/lib/parser";
+import { parseLine, parseMilestones, parseNote, parseProjectMeta } from "../src/lib/parser";
 import type { ParsedLine } from "../src/lib/types";
 
 const parse = (raw: string): ParsedLine => {
@@ -128,5 +128,45 @@ describe("parseProjectMeta", () => {
     expect(parseProjectMeta(`${"\n".repeat(10)}project:: too-late`)).toBeNull();
     expect(parseProjectMeta("text project:: inline")).toBeNull();
     expect(parseProjectMeta("```\nproject:: code\n```")).toBeNull();
+  });
+});
+
+describe("milestones", () => {
+  const read = (...lines: string[]) => parseProjectMeta(["---", "project: p", ...lines, "---", ""].join("\n"))?.milestones;
+  const brief = (...lines: string[]) => read(...lines)?.map(({ name, date }) => [name, date]);
+  it("reads the sample note, with the line of the date", () => {
+    expect(parseProjectMeta(readFileSync("samples/Website relaunch.md", "utf8"))?.milestones).toEqual([
+      { name: "Launch", date: "2027-02-15", line: 4, raw: "    date: 2027-02-15" },
+    ]);
+  });
+  it("reads both orders, quotes, comments and other keys", () => {
+    expect(brief(
+      "milestones: # the big ones", "# a comment", "- name: Plain: it's#1 # comment", "  date: 2026-03-01 # was 2026-02-01", "",
+      "- date: '2026-03-02'", "  name: 'It''s \"done\"' # x", "-", '  "name": "A \\"b\\" # c"', "  owner:", "    date: 2020-01-01", "    name: Nobody", "  date : \"2026-03-03\"", "after: 1", "date: 2026-01-01",
+    )).toEqual([["Plain: it's#1", "2026-03-01"], ["It's \"done\"", "2026-03-02"], ['A "b" # c', "2026-03-03"]]);
+  });
+  it("reads inline maps and lists", () => {
+    expect(brief("milestones:", "  - {name: A, date: 2026-03-01} # c", "  - { date: '2026-03-02', tags: [x, {date: 2020-01-01}], name: \"B, too\" }", "  - name: C", "    date: 2026-03-03"))
+      .toEqual([["A", "2026-03-01"], ["B, too", "2026-03-02"], ["C", "2026-03-03"]]);
+    expect(read("milestones: [{name: A, date: 2026-03-01},", "  {name: B, date: 2026-03-02}]")).toEqual([
+      { name: "A", date: "2026-03-01", line: 2, raw: "milestones: [{name: A, date: 2026-03-01}," },
+      { name: "B", date: "2026-03-02", line: 3, raw: "  {name: B, date: 2026-03-02}]" },
+    ]);
+  });
+  it("leaves out entries without a readable date, and is undefined without any", () => {
+    expect(brief("milestones:", "  - name: A", "  - name: B", "    date: 2026-02-31", "  - just text", "  - date: soon", "  - {name: C", "  - name: D", "    date: 2026-03-01")).toEqual([["D", "2026-03-01"]]);
+    for (const value of ["", " []", " 2026-03-01", " [", " [[[{{{", ` ${"[".repeat(50_000)}`]) expect(read(`milestones:${value}`)).toBeUndefined();
+    expect(parseProjectMeta("project:: p\n\nmilestones:\n  - name: A\n    date: 2026-03-01")?.milestones).toBeUndefined();
+  });
+  it("reads CRLF notes", () => {
+    expect(parseMilestones("---\r\nmilestones:\r\n  - name: A\r\n    date: 2026-03-01\r\n---\r\n"))
+      .toEqual([{ name: "A", date: "2026-03-01", line: 3, raw: "    date: 2026-03-01\r", column: 10 }]);
+  });
+});
+
+describe("projects with Windows line endings", () => {
+  it("reads both header forms", () => {
+    expect(parseProjectMeta("project:: p\r\nproject_name:: My plan\r\n- [ ] a\r\n")).toEqual({ id: "p", name: "My plan" });
+    expect(parseProjectMeta("---\r\nproject: \"p\"\r\n---\r\n")).toEqual({ id: "p" });
   });
 });

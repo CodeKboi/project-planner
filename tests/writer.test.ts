@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { parseNote } from "../src/lib/parser";
+import { parseMilestones, parseNote } from "../src/lib/parser";
 import { DEFAULT_SYNTAX, type Intent, type TaskRef } from "../src/lib/types";
 import { Writer } from "../src/writer/Writer";
 
@@ -198,6 +198,55 @@ describe("structure", () => {
   });
 });
 
+describe("milestones", () => {
+  const move = (name: string, date = "2026-04-01"): Intent => {
+    const milestone = parseMilestones(files[P] ?? "").find((m) => m.name === name);
+    if (!milestone) throw new Error(`no milestone ${name}`);
+    return { type: "moveMilestone", path: P, milestone, date };
+  };
+  const front = (...lines: string[]) => ["---", "project: p", "milestones:", ...lines, "---", "- [ ] a 2026-03-01"].join("\r\n");
+  it("changes only the characters of the date", async () => {
+    for (const line of ["  - {date: 2026-03-01, name: A 2026-03-01} # 2026-03-01", "  - {name: 2026-03-01, date: '2026-03-01'}"]) {
+      writes = 0;
+      const before = front(line, "  - name: B", '    date:  "2026-03-02"  # 2026-03-02');
+      const name = line.includes("A") ? "A 2026-03-01" : "2026-03-01";
+      expect(await run(before, () => move(name))).toBe(before.replace("date: 2026-03-01", "date: 2026-04-01").replace("'2026-03-01'", "'2026-04-01'"));
+      writes = 0;
+      expect(await run(before, () => move("B"))).toBe(before.replace('"2026-03-02"', '"2026-04-01"'));
+    }
+  });
+  it("finds a milestone that moved, and never takes another one with the same date", async () => {
+    const [a, b] = [["  - name: A", "    date: 2026-03-01"], ["  - name: B", "    date: 2026-03-01"]] as const;
+    files[P] = front(...a, ...b);
+    const intent = move("A");
+    files[P] = front(...b, ...a);
+    expect(await writer.dispatch(intent)).toEqual({ ok: true, changed: true });
+    expect(files[P]).toBe(front(...b, a[0], "    date: 2026-04-01"));
+    for (const text of [front(...b), front("  - name: A", "    date: 2026-03-05"), front("", ...a, ...a), "project:: p"]) {
+      files[P] = text;
+      expect(await writer.dispatch(intent)).toEqual({ ok: false, reason: "The milestone changed in the note, so nothing was written. Try again." });
+      expect(files[P]).toBe(text);
+    }
+  });
+});
+
+describe("rescheduling", () => {
+  it("reports the shift, and is one write and one step to undo", async () => {
+    const before = "- [ ] a 🆔 a 🔚 2026-03-05\r\n\r\ntext\r\n- [ ] b 🆔 b ⛔ a 🛫 2026-03-06\r\n- [ ] c ⛔ b [end:: 2026-03-08]\r\n";
+    files[P] = before;
+    for (const intent of [
+      { type: "edit", task: ref("a"), fields: { end: "2026-03-07" } }, { type: "shiftTask", task: ref("a"), days: 2 },
+    ] satisfies Intent[]) {
+      writes = 0;
+      expect(await writer.dispatch(intent)).toEqual({ ok: true, changed: true, shifted: { count: 2, days: 2 } });
+      expect(writes).toBe(1);
+      expect(files[P]).toBe(before.replace("03-08", "03-10").replace("03-06", "03-08").replace("03-05", "03-07"));
+      expect(await writer.undo()).toEqual({ ok: true, changed: true });
+      expect(files[P]).toBe(before);
+    }
+  });
+});
+
 describe("undo", () => {
   it("reverts edits newest first and reports an empty stack", async () => {
     files[P] = "- [ ] a";
@@ -252,5 +301,15 @@ describe("random restructuring", () => {
       expect((await writer.undo()).ok).toBe(true);
       expect(files[P]).toBe(text);
     }
+  });
+});
+
+describe("roll-ups with nested parents", () => {
+  it("keeps a nested parent's own dates when its subtasks have none, and passes them on", async () => {
+    const { withRollups } = await import("../src/writer/apply");
+    const text = "- [ ] top\n  - [ ] mid 🛫 2026-03-02 🔚 2026-03-05\n    - [ ] leaf\n";
+    const after = withRollups(text, { syntax: DEFAULT_SYNTAX, today: "2026-03-01", writeRollups: true }).split("\n");
+    expect(after[0]).toContain("🛫 2026-03-02 🔚 2026-03-05");
+    expect(after[1]).toContain("🛫 2026-03-02 🔚 2026-03-05");
   });
 });
