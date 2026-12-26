@@ -215,3 +215,28 @@ describe("undo", () => {
     expect(files[P]).toBe("- [/] a\n- [/] b");
   });
 });
+
+describe("random restructuring", () => {
+  it("never loses, duplicates or changes a line, and always undoes exactly", async () => {
+    const start = "project:: p\r\n\r\n## A\r\n- [ ] a\r\n\ttext a\r\n\t- [ ] b\r\n\t\t- [ ] c\r\n\t\t\ttext c\r\n\t- [ ] d\r\n- [ ] e\r\n\t- [ ] f\r\n\r\n- [ ] g\r\n## B\r\n- [ ] h\r\n- [ ] i";
+    const content = (text = "") => text.split("\n").map((line) => line.trim()).sort();
+    const history = [start];
+    files[P] = start;
+    let seed = 7;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 400; i++) {
+      const task = ref("abcdefghi"[next(9)] ?? "a");
+      const intents: Intent[] = [
+        { type: "indent", task }, { type: "outdent", task }, { type: "reorder", task, direction: "up" }, { type: "reorder", task, direction: "down" },
+      ];
+      const result = await writer.dispatch(intents[next(4)] as Intent);
+      if (result.ok && result.changed) history.push(files[P] ?? "");
+      expect(content(files[P])).toEqual(content(start));
+    }
+    expect(history.length).toBeGreaterThan(100);
+    for (const text of history.slice(-90, -1).reverse()) {
+      expect((await writer.undo()).ok).toBe(true);
+      expect(files[P]).toBe(text);
+    }
+  });
+});
