@@ -105,9 +105,20 @@ describe("status cascade", () => {
       .toBe("- [x] a ✅ 2026-03-10\n\t- [x] b ✅ 2026-03-10\n\t- [-] c");
   });
   it("reconciles a box ticked by hand", async () => {
-    expect(await run("- [ ] a\n\t- [x] b", () => ({ type: "reconcile", task: ref("b") }))).toBe("- [x] a ✅ 2026-03-10\n\t- [x] b ✅ 2026-03-10");
+    expect(await run("- [ ] a\n\t- [x] b", () => ({ type: "reconcile", path: P, tasks: [ref("b")] }))).toBe("- [x] a ✅ 2026-03-10\n\t- [x] b ✅ 2026-03-10");
     files[P] = "- [x] a ✅ 2026-01-01";
-    expect(await writer.dispatch({ type: "reconcile", task: ref("a") })).toEqual({ ok: true, changed: false });
+    expect(await writer.dispatch({ type: "reconcile", path: P, tasks: [ref("a")] })).toEqual({ ok: true, changed: false });
+  });
+  it("reconciles several boxes ticked before the note was saved", async () => {
+    expect(await run("- [ ] a 🆔 a\n\t- [x] b\n\t- [x] c\n- [x] d 🌳 a", () => ({ type: "reconcile", path: P, tasks: [ref("b"), ref("c"), ref("d")] })))
+      .toBe("- [x] a 🆔 a ✅ 2026-03-10\n\t- [x] b ✅ 2026-03-10\n\t- [x] c ✅ 2026-03-10\n- [x] d 🌳 a ✅ 2026-03-10");
+    writes = 0;
+    expect(await run("- [x] a\n\t- [x] b\n\t- [ ] c", () => ({ type: "reconcile", path: P, tasks: [ref("b"), ref("c")] })))
+      .toBe("- [ ] a\n\t- [x] b ✅ 2026-03-10\n\t- [ ] c");
+  });
+  it("completes the subtasks of a parent ticked by hand when asked, and then its own parent", async () => {
+    expect(await run("- [ ] top\n\t- [x] a\n\t\t- [ ] b\n\t\t- [-] c", () => ({ type: "reconcile", path: P, tasks: [ref("a")], completeChildren: true })))
+      .toBe("- [x] top ✅ 2026-03-10\n\t- [x] a ✅ 2026-03-10\n\t\t- [x] b ✅ 2026-03-10\n\t\t- [-] c");
   });
 });
 

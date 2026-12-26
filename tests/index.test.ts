@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SYNTAX } from "../src/lib/types";
-import { ProjectIndex, tickedTask } from "../src/store/ProjectIndex";
+import { ProjectIndex, tickedTasks } from "../src/store/ProjectIndex";
 
 const create = () => new ProjectIndex(() => DEFAULT_SYNTAX.statusChars);
 
@@ -43,18 +43,20 @@ describe("ProjectIndex", () => {
   });
 });
 
-describe("tickedTask", () => {
+describe("tickedTasks", () => {
   const project = (text: string) => {
     const index = create();
     index.update("p.md", `project:: p\n${text}`);
     return index.getProject("p.md");
   };
-  it("finds a single box changed by hand", () => {
-    const before = project("- [ ] a\n- [ ] b");
-    expect(tickedTask(before, project("- [ ] a\n- [x] b ✅ 2026-01-01"))?.parsed.title).toBe("b");
-    expect(tickedTask(before, project("- [ ] a\n- [ ] b"))).toBeNull();
-    expect(tickedTask(before, project("- [x] a\n- [x] b"))).toBeNull();
-    expect(tickedTask(before, project("- [ ] a\n- [x] other"))).toBeNull();
-    expect(tickedTask(before, project("- [x] a"))).toBeNull();
+  const ticked = (before: string, after: string) => tickedTasks(project(before), project(after)).map(({ task, was }) => [task.parsed.title, was]);
+  it("finds every box changed by hand", () => {
+    expect(ticked("- [ ] a\n- [ ] b", "- [ ] a\n- [x] b ✅ 2026-01-01")).toEqual([["b", "todo"]]);
+    expect(ticked("- [/] a\n- [ ] b", "- [x] a\n- [x] b")).toEqual([["a", "in-progress"], ["b", "todo"]]);
+    expect(ticked("- [ ] a", "- [ ] a 📅 2026-01-01")).toEqual([]);
+  });
+  it("leaves restructured notes alone", () => {
+    expect(ticked("- [ ] a\n- [ ] b", "- [x] a")).toEqual([]);
+    expect(ticked("- [ ] a\n- [ ] b", "- [ ] a\n- [x] other")).toEqual([]);
   });
 });

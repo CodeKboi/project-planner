@@ -1,6 +1,5 @@
 import { type App, type Editor, normalizePath, Notice, type Plugin } from "obsidian";
 import { parseLine } from "./lib/parser";
-import { subtree } from "./lib/tree";
 import type { DateField, Status, TaskRef } from "./lib/types";
 import { type Planner, taskRefAt } from "./planner";
 import type { PlannerSettings } from "./settings/settings";
@@ -82,8 +81,7 @@ async function setStatus(app: App, planner: Planner, task: TaskRef, status: Stat
   let completeChildren = false;
   if (status === "done") {
     await planner.refresh(task.path);
-    const node = planner.store.getProject(task.path)?.tree.byLine.get(task.line);
-    const open = node ? subtree(node).filter((n) => n !== node && ["todo", "in-progress"].includes(n.task.parsed.status)).length : 0;
+    const open = planner.openBelow(task.path, task.line);
     if (open) {
       const answer = await confirmChildren(app, open);
       if (answer === "cancel") return;

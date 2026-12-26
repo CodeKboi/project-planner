@@ -73,12 +73,13 @@ export class ProjectIndex implements TaskStore {
   }
 }
 
-/** The one task whose box was changed by hand between two versions of a note, if that is all that happened to the boxes. */
-export function tickedTask(before: Project | undefined, after: Project | undefined): Task | null {
+/** Tasks whose box was changed by hand between two versions of a note. Empty if tasks were also added, removed or replaced. */
+export function tickedTasks(before: Project | undefined, after: Project | undefined): { task: Task; was: Status }[] {
   const [old, now] = [before?.note.tasks, after?.note.tasks];
-  if (!old || !now || old.length !== now.length) return null;
-  const changed = now.filter((task, i) => task.parsed.status !== old[i]?.parsed.status);
-  const [task] = changed;
-  if (changed.length !== 1 || !task) return null;
-  return old[now.indexOf(task)]?.parsed.title === task.parsed.title ? task : null;
+  if (!old || !now || old.length !== now.length) return [];
+  const changed = now.flatMap((task, i) => {
+    const previous = old[i];
+    return previous && previous.parsed.status !== task.parsed.status ? [{ task, was: previous.parsed.status, title: previous.parsed.title }] : [];
+  });
+  return changed.every(({ task, title }) => task.parsed.title === title) ? changed.map(({ task, was }) => ({ task, was })) : [];
 }

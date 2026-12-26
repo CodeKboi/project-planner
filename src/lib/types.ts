@@ -223,8 +223,8 @@ export type Intent =
   /** Swaps the task's subtree with the previous or next sibling's. */
   | { type: "reorder"; task: TaskRef; direction: "up" | "down" }
   | { type: "deleteTask"; task: TaskRef }
-  /** A box was ticked by hand: stamp its date and bring its parents in line. */
-  | { type: "reconcile"; task: TaskRef };
+  /** Boxes were changed by hand in one note: stamp their dates and bring their parents in line. */
+  | { type: "reconcile"; path: string; tasks: TaskRef[]; completeChildren?: boolean };
 
 export type EditResult = { ok: true; changed: boolean } | { ok: false; reason: string };
 

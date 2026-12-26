@@ -1,8 +1,10 @@
 import { type App, type CachedMetadata, MarkdownView, moment, Notice, type Plugin, TFile } from "obsidian";
 import { parseLine } from "./lib/parser";
-import type { EditResult, Intent, ListItemRef, PlannerApi, TaskRef } from "./lib/types";
+import { subtree } from "./lib/tree";
+import type { EditResult, Intent, ListItemRef, PlannerApi, Status, Task, TaskRef } from "./lib/types";
 import type { PlannerSettings } from "./settings/settings";
-import { ProjectIndex, tickedTask } from "./store/ProjectIndex";
+import { ProjectIndex, tickedTasks } from "./store/ProjectIndex";
+import { confirmChildren } from "./ui/prompts";
 import { Writer } from "./writer/Writer";
 
 /** Obsidian types `moment` as a namespace, which hides that it can be called. */
@@ -81,8 +83,33 @@ export class Planner implements PlannerApi {
     this.store.update(file.path, text, listItems(cache));
     // Only for the note being worked in: a change synced from elsewhere was handled there.
     if (ours || this.app.workspace.getActiveFile() !== file) return;
-    const task = tickedTask(before, this.store.getProject(file.path));
-    if (task) void this.dispatch({ type: "reconcile", task: { path: file.path, line: task.line, raw: task.parsed.raw, id: task.parsed.fields.id } });
+    const ticked = tickedTasks(before, this.store.getProject(file.path));
+    if (ticked.length) void this.reconcile(file.path, ticked);
+  }
+
+  /** Finishes what ticking boxes in the note began: dates, parents and, if wanted, open subtasks. */
+  private async reconcile(path: string, ticked: { task: Task; was: Status }[]): Promise<void> {
+    const tasks = ticked.map(({ task }) => ({ path, line: task.line, raw: task.parsed.raw, id: task.parsed.fields.id }));
+    const [first] = ticked;
+    const [ref] = tasks;
+    let completeChildren = false;
+    if (first && ref && ticked.length === 1 && first.task.parsed.status === "done") {
+      const open = this.openBelow(path, first.task.line);
+      const answer = open ? await confirmChildren(this.app, open) : "only";
+      if (answer === "cancel") {
+        await this.dispatch({ type: "setStatus", task: ref, status: first.was });
+        return;
+      }
+      completeChildren = answer === "all";
+    }
+    await this.dispatch({ type: "reconcile", path, tasks, completeChildren });
+  }
+
+  /** How many open subtasks a task has, at any depth. */
+  openBelow(path: string, line: number): number {
+    const node = this.store.getProject(path)?.tree.byLine.get(line);
+    const isOpen = (status: Status) => status === "todo" || status === "in-progress";
+    return node ? subtree(node).filter((n) => n !== node && isOpen(n.task.parsed.status)).length : 0;
   }
 
   private async process(path: string, change: (text: string) => string): Promise<void> {

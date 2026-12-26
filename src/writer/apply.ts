@@ -23,7 +23,7 @@ export function applyIntent(text: string, intent: Intent, context: WriteContext)
       note.setStatus(note.find(intent.task), intent.status, intent.completeChildren);
       break;
     case "reconcile":
-      note.reconcile(note.find(intent.task));
+      note.reconcile(intent.tasks.map((task) => note.find(task)), intent.completeChildren);
       break;
     case "addDependency": {
       const task = note.find(intent.task);
@@ -142,17 +142,28 @@ class NoteEdit {
     };
     const node = this.node(task);
     set(node, status);
-    if (status === "done" && completeChildren) {
-      for (const child of subtree(node)) if (child !== node && isOpen(child.task.parsed.status)) set(child, "done");
-    }
+    if (status === "done" && completeChildren) this.completeBelow(node, set);
     this.alignParents(node, statuses, set);
   }
 
-  reconcile(task: Task): void {
-    this.update(task.line, (raw) => stamp(raw, this.context.syntax, this.context.today));
-    const set = (node: TaskNode, next: Status) =>
+  reconcile(tasks: Task[], completeChildren = false): void {
+    const nodes = tasks.map((task) => this.node(task));
+    const statuses = new Map<TaskNode, Status>();
+    const set = (node: TaskNode, next: Status) => {
+      statuses.set(node, next);
       this.update(node.task.line, (raw) => setStatus(raw, next, this.context.syntax, this.context.today));
-    this.alignParents(this.node(task), new Map(), set);
+    };
+    for (const node of nodes) {
+      this.update(node.task.line, (raw) => stamp(raw, this.context.syntax, this.context.today));
+      if (completeChildren && node.task.parsed.status === "done") this.completeBelow(node, set);
+    }
+    // Reopened ones last: an open child outweighs a closed one.
+    const isReopened = (node: TaskNode) => isOpen(node.task.parsed.status);
+    for (const node of [...nodes.filter((n) => !isReopened(n)), ...nodes.filter(isReopened)]) this.alignParents(node, statuses, set);
+  }
+
+  private completeBelow(node: TaskNode, set: (node: TaskNode, next: Status) => void): void {
+    for (const child of subtree(node)) if (child !== node && isOpen(child.task.parsed.status)) set(child, "done");
   }
 
   /** Ticks each ancestor whose last open child closed, or reopens each done one above an open child. */
