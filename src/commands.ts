@@ -128,13 +128,14 @@ async function insertGraph(app: App, planner: Planner, editor: Editor, path: str
   const own = planner.store.getProject(path);
   const project = own ?? (await pickOption(app, projects.map((value) => ({ value, label: value.name })), t("Choose a project")));
   if (!project) return;
-  const { line } = editor.getCursor("to");
-  const text = editor.getLine(line);
-  const block = `\`\`\`project-planner\n${project.meta.id}\n\`\`\`\n`;
-  // On a line of its own, so that it never splits a task or a sentence.
-  const start = text.trim() ? { line, ch: text.length } : { line, ch: 0 };
-  editor.replaceRange(`${text.trim() ? "\n\n" : ""}${block}`, start, { line, ch: text.length });
-  editor.setCursor({ line: line + (text.trim() ? 5 : 3), ch: 0 });
+  let { line } = editor.getCursor("to");
+  // Below the whole paragraph or list, so that no task is cut off from its subtasks.
+  const isText = editor.getLine(line).trim() !== "";
+  while (isText && line < editor.lastLine() && editor.getLine(line + 1).trim()) line++;
+  const end = { line, ch: editor.getLine(line).length };
+  const after = isText && line < editor.lastLine() ? "" : "\n";
+  editor.replaceRange(`${isText ? "\n\n" : ""}\`\`\`project-planner\n${project.meta.id}\n\`\`\`${after}`, isText ? end : { line, ch: 0 }, end);
+  editor.setCursor({ line: line + (isText ? 5 : 3), ch: 0 });
 }
 
 /** Opens a new board, on the current project if its note is active. */
