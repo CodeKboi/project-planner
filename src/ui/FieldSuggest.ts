@@ -1,0 +1,131 @@
+import {
+  EditorSuggest,
+  Notice,
+  type Editor,
+  type EditorChange,
+  type EditorPosition,
+  type EditorSuggestContext,
+  type EditorSuggestTriggerInfo,
+  type Plugin,
+  type TFile,
+} from "obsidian";
+import { parseNote } from "../lib/parser";
+import { setFields } from "../lib/serializer";
+import { isInCodeBlock, suggest, type Suggestion } from "../lib/suggest";
+import type { IsoDate, Task, TaskStore } from "../lib/types";
+import type { PlannerSettings } from "../settings/settings";
+
+const CHECKBOX = /^\s*(?:[-*+]|\d+[.)])\s+\[.{1,2}\]\s/;
+
+/** Offers fields and their values while a task line is typed. */
+export class FieldSuggest extends EditorSuggest<Suggestion> {
+  private suggestions: Suggestion[] = [];
+  /** The line Esc was pressed on. */
+  private dismissed: { path: string; line: number } | null = null;
+  /** A line as a pick left it. Stays closed until more is typed, so Enter starts a new line. */
+  private finished: string | null = null;
+
+  constructor(
+    private readonly plugin: Plugin,
+    private readonly store: TaskStore,
+    private readonly getSettings: () => PlannerSettings,
+    private readonly saveSettings: () => Promise<void>,
+  ) {
+    super(plugin.app);
+  }
+
+  onTrigger(cursor: EditorPosition, editor: Editor, file: TFile | null): EditorSuggestTriggerInfo | null {
+    if (this.dismissed && (this.dismissed.line !== cursor.line || this.dismissed.path !== file?.path)) {
+      this.dismissed = null;
+    }
+    if (this.dismissed || !file || !this.store.getProject(file.path)) return null;
+    const line = editor.getLine(cursor.line);
+    if (line === this.finished) return null;
+    this.finished = null;
+
+    this.suggestions = this.compute(cursor, editor);
+    const [first] = this.suggestions;
+    if (!first) return null;
+    return { start: { line: cursor.line, ch: first.from }, end: cursor, query: line.slice(first.from, cursor.ch) };
+  }
+
+  /** Runs right after `onTrigger`, and only when the pop-up is really about to show. */
+  getSuggestions(): Suggestion[] {
+    this.showTasksNotice();
+    return this.suggestions;
+  }
+
+  renderSuggestion({ label, detail }: Suggestion, el: HTMLElement): void {
+    el.addClass("mod-complex");
+    el.createDiv("suggestion-content").createDiv({ cls: "suggestion-title", text: label });
+    if (detail) el.createDiv("suggestion-aux").createSpan({ cls: "suggestion-flair", text: detail });
+  }
+
+  selectSuggestion(picked: Suggestion): void {
+    const context: EditorSuggestContext | null = this.context;
+    this.close();
+    if (!context) return;
+    const { editor } = context;
+    const cursor = editor.getCursor();
+    // The pop-up trails typing by a moment, so make sure the pick still fits the text.
+    const key = JSON.stringify(picked);
+    if (!this.compute(cursor, editor).some((current) => JSON.stringify(current) === key)) return;
+
+    const { from, to, text, assignId, continues } = picked;
+    const { line } = cursor;
+    const changes: EditorChange[] = [{ from: { line, ch: from }, to: { line, ch: to }, text }];
+    if (assignId) {
+      const raw = editor.getLine(assignId.line);
+      changes.push({
+        from: { line: assignId.line, ch: 0 },
+        to: { line: assignId.line, ch: raw.length },
+        text: setFields(raw, { id: assignId.id }, this.getSettings().syntax),
+      });
+    }
+    const before = editor.getLine(line);
+    this.finished = continues ? null : before.slice(0, from) + text + before.slice(to);
+    // As an input event it is an undo step of its own and reopens the pop-up for the values.
+    editor.transaction({ changes, selection: { from: { line, ch: from + text.length } } }, "input.autocomplete");
+  }
+
+  /** Obsidian calls this for Esc only, unlike `close`. It is missing from the published types. */
+  onEscapeKey(): void {
+    if (this.context) this.dismissed = { path: this.context.file.path, line: this.context.start.line };
+    this.close();
+  }
+
+  private compute(cursor: EditorPosition, editor: Editor): Suggestion[] {
+    const line = editor.getLine(cursor.line);
+    if (!CHECKBOX.test(line)) return [];
+    const settings = this.getSettings();
+    let tasks: Task[] | undefined;
+    const suggestions = suggest({
+      line,
+      lineNumber: cursor.line,
+      cursor: cursor.ch,
+      // The store trails typing by up to a few seconds, so its line numbers can be off.
+      tasks: () => (tasks ??= parseNote(editor.getValue(), undefined, settings.syntax.statusChars).tasks),
+      today: localToday(),
+      settings,
+    });
+    return suggestions.length > 0 && isInCodeBlock((i) => editor.getLine(i), cursor.line) ? [] : suggestions;
+  }
+
+  private showTasksNotice(): void {
+    const settings = this.getSettings();
+    if (settings.tasksNoticeShown) return;
+    const { plugins } = this.plugin.app as unknown as { plugins?: { enabledPlugins?: Set<string> } };
+    if (!plugins?.enabledPlugins?.has("obsidian-tasks-plugin")) return;
+    settings.tasksNoticeShown = true;
+    void this.saveSettings();
+    new Notice(
+      "The Tasks plugin has its own pop-up for dates. To see only one menu at a time, turn off auto-suggest in the settings of the Tasks plugin.",
+      10_000,
+    );
+  }
+}
+
+function localToday(): IsoDate {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
