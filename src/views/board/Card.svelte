@@ -75,17 +75,17 @@
       {/if}
       <button
         type="button"
-        class="clickable-icon small"
-        aria-label={t("Show in note")}
-        onclick={() => void ui.actions.jump(project.path, node)}
-        {@attach icon("file-text")}
-      ></button>
-      <button
-        type="button"
         class="clickable-icon small edit"
         aria-label={t("Edit task")}
         onclick={() => ui.actions.edit(project.path, node)}
         {@attach icon("pencil")}
+      ></button>
+      <button
+        type="button"
+        class="clickable-icon small"
+        aria-label={t("Show in note")}
+        onclick={() => void ui.actions.jump(project.path, node)}
+        {@attach icon("file-text")}
       ></button>
     {/if}
   </div>

@@ -236,7 +236,9 @@ export function parseNote(text: string, items?: ListItemRef[], statusChars?: Sta
   const lines = text.split("\n");
   const inert = inertLines(lines);
   const list = items ?? scanListItems(lines, inert);
-  const byLine = new Map(list.map((item) => [item.line, item]));
+  // A list can begin within an item, as in `- [ ] - [ ] text`. Only the first box on a line counts.
+  const byLine = new Map<number, ListItemRef>();
+  for (const item of list) if (!byLine.has(item.line)) byLine.set(item.line, item);
   const isTask = (item: ListItemRef) => item.task !== undefined && CHECKBOX.test(lines[item.line] ?? "");
 
   const sections = lines.flatMap((line, i) => {
@@ -246,7 +248,7 @@ export function parseNote(text: string, items?: ListItemRef[], statusChars?: Sta
 
   const tasks: Task[] = [];
   let section = -1;
-  for (const item of [...list].sort((a, b) => a.line - b.line)) {
+  for (const item of [...byLine.values()].sort((a, b) => a.line - b.line)) {
     const parsed = isTask(item) ? parseLine(lines[item.line] ?? "", statusChars) : null;
     if (!parsed) continue;
     while ((sections[section + 1]?.line ?? Infinity) < item.line) section++;

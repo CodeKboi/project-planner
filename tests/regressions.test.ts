@@ -220,3 +220,11 @@ describe("saved settings", () => {
     expect(readSettings({}).activity).not.toBe(DEFAULT_SETTINGS.activity);
   });
 });
+
+describe("two boxes on one line", () => {
+  it("are one task, however Obsidian reports them", () => {
+    const text = "- [ ] - [ ] Order paint\n    - [ ] sub";
+    const items = [{ line: 0, parent: -0, task: " " }, { line: 0, parent: 0, task: " " }, { line: 1, parent: 0, task: " " }];
+    for (const list of [items, undefined]) expect(parseNote(text, list).tasks.map(({ line, nestedUnder }) => [line, nestedUnder])).toEqual([[0, null], [1, 0]]);
+  });
+});
