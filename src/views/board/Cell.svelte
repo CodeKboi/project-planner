@@ -28,9 +28,11 @@
     dragging: boolean;
     keyboard: boolean;
     refused: boolean;
+    /** Nothing can be put here, as in Overdue. */
+    fixed: boolean;
   }
   const {
-    ui, cell, place, items, limit, drags, projects, filter, context, type, label, labelledby, dragging, keyboard, refused,
+    ui, cell, place, items, limit, drags, projects, filter, context, type, label, labelledby, dragging, keyboard, refused, fixed,
   }: Props = $props();
 
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -41,7 +43,7 @@
   /** Follows the note, except while a card is dragged over it. */
   let list = $derived(items.slice(0, shown));
   const hidden = $derived(items.length - shown);
-  const closed = $derived(refused || !cell.column.droppable);
+  const closed = $derived(refused || fixed);
   const over = $derived(dragging && list.some((item) => item.isDndShadowItem));
 
   /** Where the dragged card came from, if that is this cell. */
@@ -121,7 +123,7 @@
 </script>
 
 <div class={["cell", { closed: dragging && closed && !over, over }]}>
-  {#if cell.column.droppable}
+  {#if !fixed}
     <QuickAdd {ui} {place} {projects} {filter} {context} {label} />
   {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->

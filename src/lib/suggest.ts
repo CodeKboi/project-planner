@@ -39,6 +39,7 @@ type OfferedKey =
   | "scheduled"
   | "dependsOn"
   | "parent"
+  | "id"
   | "priority"
   | "progress"
   | "people"
@@ -63,6 +64,7 @@ const FIELDS: Field[] = [
   { key: "scheduled", label: t("Scheduled"), name: "scheduled", keyword: "sched", marker: FIELD_EMOJI.scheduled },
   { key: "dependsOn", label: t("Depends on"), name: "depends on", keyword: "after", marker: FIELD_EMOJI.dependsOn },
   { key: "parent", label: t("Parent"), name: "parent", keyword: "parent", marker: FIELD_EMOJI.parent },
+  { key: "id", label: t("ID"), name: "id", keyword: "id", marker: FIELD_EMOJI.id },
   { key: "priority", label: t("Priority"), name: "priority", keyword: "prio" },
   { key: "progress", label: t("Progress"), name: "progress", keyword: "prog", marker: FIELD_EMOJI.progress },
   { key: "people", label: t("People"), name: "people", keyword: "who", marker: FIELD_EMOJI.people },
@@ -337,6 +339,8 @@ class Engine {
         return this.tasks(key, filter, from, listed).map((task) => ({ ...task, text: write(key, [task.item]) }));
       case "parent":
         return this.tasks(key, filter, from, listed).map((task) => ({ ...task, text: write(key, task.item) }));
+      case "id":
+        return this.ids(filter, from).map((id) => ({ label: id, text: write(key, id) }));
       case "priority":
         return PRIORITIES.filter(({ value, label }) => [value, label.toLowerCase()].some((text) => text.startsWith(filter.trim())))
           .sort((a, b) => Number(b.value === filter.trim()) - Number(a.value === filter.trim()))
@@ -355,6 +359,14 @@ class Engine {
       case "starred":
         return filter ? [] : [{ label: t("Starred"), detail: FIELD_EMOJI.starred, text: write(key, true) }];
     }
+  }
+
+  /** One made from the task's text. Another can be typed after the emoji; offering that too would get in the way of texts like "Renew id card". */
+  private ids(typed: string, from: number): string[] {
+    const { tasks, lineNumber } = this.request;
+    const used = tasks().flatMap(({ line, parsed }) => (line === lineNumber ? [] : (parsed.fields.id ?? [])));
+    const made = makeId(this.without(from).title, used);
+    return made.startsWith(typed) ? [made] : [];
   }
 
   private dates(filter: string): { label: string; date: IsoDate }[] {

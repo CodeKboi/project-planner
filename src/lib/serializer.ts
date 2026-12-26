@@ -50,7 +50,7 @@ export function setFields(raw: string, edits: FieldEdits, opts: SyntaxOptions): 
   for (const key of Object.keys(edits) as FieldKey[]) {
     const value = edits[key];
     if (value === undefined) continue;
-    if (value === null || value === false || (Array.isArray(value) && !value.length)) removeWhere(segments, (s) => s.key === key);
+    if (value === null || value === false || (Array.isArray(value) && !valueText(key, value, line.segments.find(isField(key))?.style ?? style))) removeWhere(segments, (s) => s.key === key);
     else if (key === "dependsOn") setDependencies(segments, value as string[], style, opts);
     else if (!same(line.fields[key], value)) setField(segments, key, value, style);
   }

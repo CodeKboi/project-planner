@@ -138,8 +138,11 @@ export function cascade(tree: TaskTree, { root, days, oldEnd, withSubtree }: Mov
   };
 
   if (withSubtree) for (const child of root.children) reach(child, days);
-  for (const dependent of root.dependents) reach(dependent, days);
   ends.set(root, endOf(root));
+  // With only a start, or subtasks that end later, a task can move without ending on another day.
+  const newEnd = ends.get(root);
+  const change = oldEnd && newEnd ? daysBetween(oldEnd, newEnd, working) : 0;
+  for (const dependent of root.dependents) reach(dependent, change);
   followParents(root);
   // The array grows while it is walked.
   for (const node of queue) {

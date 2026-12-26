@@ -26,10 +26,10 @@ export function resize({ start, end }: Dates, edge: Edge, delta: number, working
   return { start, end: to < start ? start : to };
 }
 
-/** The fields that make the note match a resized bar, including the side that was only a guess. */
-export const resizedFields = ({ guessed }: Bar, edge: Edge, { start, end }: Dates): FieldEdits => ({
-  ...(edge === "start" || guessed === "start" ? { start } : {}),
-  ...(edge === "end" || guessed === "end" ? { end } : {}),
+/** The fields that make the note match a resized bar, including the side that was only a guess, or both if they were the wrong way round. */
+export const resizedFields = ({ guessed }: Bar, edge: Edge, { start, end }: Dates, reversed = false): FieldEdits => ({
+  ...(edge === "start" || guessed === "start" || reversed ? { start } : {}),
+  ...(edge === "end" || guessed === "end" || reversed ? { end } : {}),
 });
 
 /* ---------- reordering rows ---------- */

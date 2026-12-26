@@ -45,6 +45,7 @@
   /** The direction and the project the canvas shows. */
   let drawn: string | null = null;
   let frame = 0;
+  let restyled = false;
 
   const { project, graph } = $derived(data);
   const chosen = $derived(selected === null ? undefined : data.byUid.get(selected));
@@ -83,9 +84,12 @@
       if (focused) region.focus();
     }
     draw(anchor);
+    saveExpanded();
   }
   function draw(anchor: string | null): void {
     if (!canvas) return;
+    if (restyled) canvas.restyle();
+    restyled = false;
     const { direction } = host.settings().graph;
     canvas.render(data.graph, direction, anchor);
     // Another direction is another picture, so it starts afresh like another project.
@@ -132,8 +136,8 @@
     canvas.setMarks(marks);
     const unsubscribe = store.subscribe(schedule);
     const restyle = app.workspace.on("css-change", () => {
-      canvas?.restyle();
-      rebuild();
+      restyled = true;
+      schedule();
     });
     // A timer until midnight would be off after the computer has slept.
     const clock = window.setInterval(() => {
@@ -154,12 +158,17 @@
 
   function setExpanded(next: Set<string>, anchor: string | null): void {
     expanded = next;
-    const saved = [...next].flatMap((id) => {
+    rebuild(anchor);
+  }
+  /** They are found again by line and text, which change with the note. */
+  function saveExpanded(): void {
+    if (!data.project) return;
+    const saved = [...expanded].flatMap((id) => {
       const task = data.byUid.get(id)?.task;
       return task ? [{ line: task.line, title: task.parsed.title }] : [];
     });
+    if (JSON.stringify(saved) === JSON.stringify(view.expanded)) return;
     view = { ...view, expanded: saved };
-    rebuild(anchor);
     host.stateChanged(view);
   }
   function toggle(id: string): void {
@@ -216,7 +225,7 @@
     else if (key === "Escape" && panel) closePanel();
     else if (key === " ") {
       if (graph.nodes.some(({ id, expandable }) => id === selected && expandable) && selected !== null) toggle(selected);
-    } else if (key === "x" && selected !== null) complete(selected);
+    } else if (key.toLowerCase() === "x" && selected !== null) complete(selected);
     else if (key === "+" || key === "=") canvas?.zoomBy(1);
     else if (key === "-") canvas?.zoomBy(-1);
     else if (key === "0") canvas?.fit();
@@ -380,10 +389,15 @@
         <div class="empty">
           {#if !data.projects.length}
             <p class="empty-title">{t("No projects yet")}</p>
-            <p>{@render withCode(t("Run the command “{command}” to create one, or add a line like {example} to a note.", { command: t("New project") }), "project:: my-project")}</p>
+            <p>{@render withCode(t("Run the command “{command}” to create one, or add a property like {example} to a note.", { command: t("New project") }), "project: my-project")}</p>
           {:else if !project}
             <p class="empty-title">{t("Project not found")}</p>
-            <p>{t("No note has the project ID “{id}”. Choose another project above.", { id: view.project ?? "" })}</p>
+            {const shared = $derived(data.byUid && store.conflicts().get(view.project ?? ""))}
+            <p>
+              {shared
+                ? t("The project ID “{id}” is used by {notes}. The graph shows when only one of them has it.", { id: view.project ?? "", notes: shared.join(", ") })
+                : t("No note has the project ID “{id}”. Choose another project above.", { id: view.project ?? "" })}
+            </p>
           {:else if !data.byUid.size}
             <p class="empty-title">{t("No tasks yet")}</p>
             <p>{@render withCode(t("Add a checkbox like {example} to the note of this project."), "- [ ] First task")}</p>

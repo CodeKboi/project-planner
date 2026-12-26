@@ -5,6 +5,7 @@
   import { effectiveBlockers } from "../../lib/tree";
   import type { FieldEdits, FieldKey, Priority, Project, Status, TaskNode } from "../../lib/types";
   import { splitNames } from "../../ui/EditTaskModal";
+  import { DATE_LIMITS } from "../../ui/prompts";
   import StatusBox from "../board/StatusBox.svelte";
   import { icon, isClosed, PRIORITIES, STATUSES } from "../board/ui";
   import { plainTitle } from "./label";
@@ -130,13 +131,15 @@
     event.preventDefault();
     event.stopPropagation();
   }
-  /** A date with only some of its parts filled in reads as empty, and typing it isn't reported. */
-  function checkDate({ value, validity }: HTMLInputElement, key: Field): void {
-    if (validity.badInput && key !== "hours") type(key, value, t("This date isn’t complete, so it isn’t saved."));
+  /** A date with only some of its parts filled in reads as empty, and typing it isn't reported. A year is out of range until all of it is typed. */
+  function checkDate({ value, validity }: HTMLInputElement, key: Field, whole = true): void {
+    if (key === "hours") return;
+    if (validity.badInput) type(key, value, t("This date isn’t complete, so it isn’t saved."));
+    else if (whole && drafts[key] && (validity.rangeUnderflow || validity.rangeOverflow)) type(key, value, t("The year isn’t between 1900 and 9999, so the date isn’t saved."));
   }
   function onDate(event: Event & { currentTarget: HTMLInputElement }, key: (typeof DATES)[number][0]): void {
     type(key, event.currentTarget.value);
-    checkDate(event.currentTarget, key);
+    checkDate(event.currentTarget, key, false);
     if (!typing) void commit(key);
   }
   function onHours(event: Event & { currentTarget: HTMLInputElement }): void {
@@ -310,7 +313,7 @@
         <input
           id={`${uid}-${key}`}
           type="date"
-          max="9999-12-31"
+          {...DATE_LIMITS}
           value={shown(key)}
           onfocus={() => (typing = false)}
           onpointerdown={() => (typing = false)}

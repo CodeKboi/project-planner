@@ -1,6 +1,6 @@
 import { type App, MarkdownView, normalizePath, Notice, type TFile } from "obsidian";
 import type { Drop } from "./lib/boardTypes";
-import { companionName, DEFAULT_COMPANION, fillTemplate } from "./lib/companion";
+import { byteLength, companionName, DEFAULT_COMPANION, fillTemplate } from "./lib/companion";
 import { plural, t } from "./lib/i18n";
 import { makeProjectId } from "./lib/ids";
 import type { Destination, FieldEdits, Intent, IsoDate, Milestone, NewTask, Status, TaskChange, TaskNode, TaskRef } from "./lib/types";
@@ -272,5 +272,6 @@ export class Actions {
 export function noteNameError(value: string): string | null {
   if (!value.trim()) return t("Enter a name");
   if (/[\\/:*?"<>|#^[\]]/.test(value) || value.trim().startsWith(".")) return t("A note name can't contain {characters}", { characters: "\\ / : * ? \" < > | # ^ [ ]" });
+  if (byteLength(`${value.trim()}.md`) > 255) return t("This name is too long");
   return null;
 }

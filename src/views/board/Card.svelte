@@ -75,6 +75,13 @@
       {/if}
       <button
         type="button"
+        class="clickable-icon small"
+        aria-label={t("Show in note")}
+        onclick={() => void ui.actions.jump(project.path, node)}
+        {@attach icon("file-text")}
+      ></button>
+      <button
+        type="button"
         class="clickable-icon small edit"
         aria-label={t("Edit task")}
         onclick={() => ui.actions.edit(project.path, node)}
@@ -116,10 +123,10 @@
         </span>
       {/if}
       {#if showProject}
-        <span class="chip">
+        <button type="button" class="chip note" aria-label={t("Open {note}", { note: project.name })} onclick={() => void ui.actions.jump(project.path, node)}>
           <span class="dot" style:background-color={project.meta.color ?? "var(--text-faint)"}></span>
           <span class="name">{project.name}</span>
-        </span>
+        </button>
       {/if}
       {#if subtasks}
         <button
@@ -186,17 +193,11 @@
     height: auto;
     padding: 2px;
   }
-  /* Out of the way until it is needed, without the text moving. */
-  .edit {
-    position: absolute;
-    top: -3px;
-    right: -3px;
-    background: var(--background-primary);
-    opacity: 0;
+  .small + .small {
+    margin-inline-start: calc(-1 * var(--size-4-1));
   }
-  /* Next to another button it would cover that. */
-  .small + .edit {
-    position: static;
+  .edit {
+    opacity: 0;
   }
   .task-card:hover .edit,
   .edit:focus-visible,
@@ -250,6 +251,17 @@
   .chip span {
     display: inline-flex;
   }
+  .note {
+    height: auto;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    font-size: inherit;
+    color: inherit;
+  }
+  .note:hover .name {
+    text-decoration: underline;
+  }
   .chip .name {
     display: block;
     overflow: hidden;
@@ -290,7 +302,6 @@
     transform: rotate(180deg);
   }
   :global(.board.touch) .edit {
-    position: static;
     opacity: 1;
   }
   :global(.board.touch) .task-card {

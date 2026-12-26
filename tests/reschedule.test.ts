@@ -194,9 +194,15 @@ describe("shiftTask", () => {
   it("moves the open subtasks once, not counting them", () => {
     const before = note("- [ ] p 🆔 p d20", "\t- [ ] a 🆔 a s02 e03", "\t- [ ] b ⛔ a s04 e05", "\t\t- [ ] c e05", "\t- [x] d e09", "- [ ] x ⛔ p s10", "- [ ] y ⛔ a s10");
     expect(shift(before, "p", 2)).toEqual({
-      text: note("- [ ] p 🆔 p d20", "\t- [ ] a 🆔 a s04 e05", "\t- [ ] b ⛔ a s06 e07", "\t\t- [ ] c e07", "\t- [x] d e09", "- [ ] x ⛔ p s12", "- [ ] y ⛔ a s12"),
-      shifted: { count: 2, days: 2 },
+      text: note("- [ ] p 🆔 p d20", "\t- [ ] a 🆔 a s04 e05", "\t- [ ] b ⛔ a s06 e07", "\t\t- [ ] c e07", "\t- [x] d e09", "- [ ] x ⛔ p s10", "- [ ] y ⛔ a s12"),
+      shifted: { count: 1, days: 2 },
     });
+  });
+  it("shifts what waits on it by the change of its end, which may be another or none", () => {
+    // Its subtasks end later than it does, or it has no end at all.
+    expect(shift(note("- [ ] p 🆔 p", "\t- [ ] a e05", "\t- [x] b e20", "- [ ] c ⛔ p s21"), "p", 3).text)
+      .toBe(note("- [ ] p 🆔 p", "\t- [ ] a e08", "\t- [x] b e20", "- [ ] c ⛔ p s21"));
+    expect(shift(note("- [ ] a 🆔 a s02", "- [ ] b ⛔ a s09"), "a", 2).text).toBe(note("- [ ] a 🆔 a s04", "- [ ] b ⛔ a s09"));
   });
   it("shifts what waits on its parent by the parent's change", () => {
     expect(shift(note("- [ ] p 🆔 p", "\t- [ ] a e05", "\t- [ ] b e07", "- [ ] c ⛔ p s08"), "a", 3).text)

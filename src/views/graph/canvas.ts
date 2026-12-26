@@ -107,8 +107,16 @@ export class GraphCanvas {
     );
   }
 
+  /** The whole graph as an image, at its own size. */
+  picture(): string {
+    return this.cy.png({ full: true, scale: 2 });
+  }
+
   destroy(): void {
     this.resizing.disconnect();
+    // Cytoscape removes its listeners with `off` where an element has that, and Obsidian gives every element an `off` that does something else.
+    const { bindings } = (this.cy as unknown as { renderer(): { bindings: { target: EventTarget; args: Parameters<EventTarget["removeEventListener"]> }[] } }).renderer();
+    for (const { target, args } of bindings) target.removeEventListener?.(...args);
     this.cy.destroy();
   }
 

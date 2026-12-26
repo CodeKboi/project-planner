@@ -40,7 +40,7 @@ const labels = (marked: string, options?: Options) => at(marked, options).labels
 describe("fields after a space", () => {
   it("offers fields once the text is long enough", () => {
     expect(labels("- [ ] Weld |")).toEqual([
-      "Due", "Start", "Scheduled", "Depends on", "Parent", "Priority", "Progress", "People", "Hours", "Starred",
+      "Due", "Start", "Scheduled", "Depends on", "Parent", "ID", "Priority", "Progress", "People", "Hours", "Starred",
     ]);
     expect(labels("- [ ] We |")).toEqual([]);
     expect(labels("- [ ] We |", { minChars: 2 })).not.toEqual([]);
@@ -277,4 +277,18 @@ it("reads what is typed in English and by the translated labels", async () => {
   expect(offered("- [ ] Paint due tom")).toEqual(["Morgen"]);
   expect(offered("- [ ] Paint due mor")).toEqual(["Morgen"]);
   expect(offered("- [ ] Paint prio high")).toEqual(["High", "Höchste"]);
+});
+
+describe("IDs", () => {
+  it("are offered, one made from the text first", () => {
+    expect(labels("- [ ] Weld the frame i|")).toEqual(["ID"]);
+    const { pick, labels: offered } = at("- [ ] Weld the frame 🆔 |");
+    expect(offered).toHaveLength(1);
+    expect(pick(offered[0] ?? "")).toBe("- [ ] Weld the frame 🆔 weld-frame |");
+    expect(at("- [ ] Weld the frame 🆔 w|").pick("weld-frame")).toBe("- [ ] Weld the frame 🆔 weld-frame |");
+  });
+  it("differ from those of other tasks, and stay out of the way of other words", () => {
+    expect(labels("- [ ] Cut 🆔 |")).toEqual(["cut-2"]);
+    for (const text of ["Weld 🆔 mine|", "Renew id card|", "Weld 🆔 weld i|"]) expect(labels(`- [ ] ${text}`)).toEqual([]);
+  });
 });

@@ -4,7 +4,7 @@ import { Actions } from "./actions";
 import { openBoard, openGantt, openGraph, registerCommands } from "./commands";
 import { t } from "./lib/i18n";
 import { Planner } from "./planner";
-import { DEFAULT_SETTINGS, type PlannerSettings } from "./settings/settings";
+import { DEFAULT_SETTINGS, type PlannerSettings, readSettings } from "./settings/settings";
 import { SettingsTab } from "./settings/SettingsTab";
 import { FieldSuggest } from "./ui/FieldSuggest";
 import { BOARD_VIEW, BoardView } from "./views/board/BoardView";
@@ -39,13 +39,21 @@ export default class ProjectPlannerPlugin extends Plugin {
     this.addSettingTab(
       new SettingsTab(this.app, this, settings, async () => {
         await save();
-        // The status characters decide how every note reads.
-        await planner.indexAll();
-        for (const { view } of [BOARD_VIEW, GRAPH_VIEW, GANTT_VIEW].flatMap((type) => this.app.workspace.getLeavesOfType(type))) {
-          if (view instanceof BoardView || view instanceof GraphView || view instanceof GanttView) view.refresh();
-        }
+        await applySettings();
       }),
     );
+    const applySettings = async () => {
+      // The status characters decide how every note reads.
+      await planner.indexAll();
+      for (const { view } of [BOARD_VIEW, GRAPH_VIEW, GANTT_VIEW].flatMap((type) => this.app.workspace.getLeavesOfType(type))) {
+        if (view instanceof BoardView || view instanceof GraphView || view instanceof GanttView) view.refresh();
+      }
+    };
+    // When sync brings settings from another device. Otherwise the next save here would undo those.
+    this.onExternalSettingsChange = async () => {
+      await this.loadSettings();
+      await applySettings();
+    };
   }
 
   /** Obsidian keeps running the code it loaded, even after a new build has replaced the file. */
@@ -65,8 +73,6 @@ export default class ProjectPlannerPlugin extends Plugin {
   }
 
   private async loadSettings(): Promise<void> {
-    const saved = ((await this.loadData()) ?? {}) as Partial<PlannerSettings>;
-    const syntax = { ...DEFAULT_SETTINGS.syntax, ...saved.syntax };
-    this.settings = { ...DEFAULT_SETTINGS, ...saved, subtasks: { ...DEFAULT_SETTINGS.subtasks, ...saved.subtasks }, board: { ...DEFAULT_SETTINGS.board, ...saved.board }, graph: { ...DEFAULT_SETTINGS.graph, ...saved.graph }, gantt: { ...DEFAULT_SETTINGS.gantt, ...saved.gantt }, companion: { ...DEFAULT_SETTINGS.companion, ...saved.companion }, activity: { ...saved.activity }, presets: saved.presets ?? [], syntax: { ...syntax, statusChars: { ...DEFAULT_SETTINGS.syntax.statusChars, ...syntax.statusChars } } };
+    this.settings = readSettings(await this.loadData());
   }
 }

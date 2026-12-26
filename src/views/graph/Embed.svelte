@@ -30,6 +30,8 @@
   /** What the first view depends on: another one starts afresh. */
   let drawn = "";
   let restyle = false;
+  /** For a PDF, which has no use for a canvas that shows a part. */
+  let picture = $state("");
   let frame = 0;
 
   const { project, graph } = $derived(data);
@@ -73,6 +75,7 @@
     else if (moved && canvas.fits) canvas.showFirst(true);
     else if (anchor !== null) canvas.reveal(anchor);
     drawn = now;
+    if (now && root.closest(".print")) picture = canvas.picture();
   }
   function schedule(): void {
     if (!frame) frame = root.win.requestAnimationFrame(() => rebuild());
@@ -132,9 +135,10 @@
       {@render button("workflow", t("Open graph"), () => host.open(id))}
     </div>
   {/if}
-  <div class="region" role="img" aria-label={project && t("Graph of {project}", { project: project.name })} data-ignore-swipe="true" bind:this={region}>
+  <div class={["region", { hidden: picture }]} role="img" aria-label={project && t("Graph of {project}", { project: project.name })} data-ignore-swipe="true" bind:this={region}>
     <div class="surface" bind:this={surface}></div>
   </div>
+  {#if picture}<img src={picture} alt={project && t("Graph of {project}", { project: project.name })} />{/if}
   {#if message === null}
     <Legend counts={graph.counts} />
   {:else}
@@ -180,6 +184,14 @@
     position: relative;
     height: 0;
     touch-action: pan-x pan-y;
+  }
+  .region.hidden {
+    display: none;
+  }
+  img {
+    display: block;
+    max-width: 100%;
+    margin: 0 auto;
   }
   .surface {
     position: absolute;

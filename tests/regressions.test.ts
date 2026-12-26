@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { parseLine, parseNote, parseProjectMeta } from "../src/lib/parser";
+import { convertHeader, insertionLine, parseLine, parseNote, parseProjectMeta } from "../src/lib/parser";
 import { serializeLine, setFields } from "../src/lib/serializer";
+import { byteLength, companionName } from "../src/lib/companion";
+import { addDays, shiftDate } from "../src/lib/dates";
+import { DEFAULT_SETTINGS, readSettings } from "../src/settings/settings";
+import { resizedFields } from "../src/views/gantt/drag";
 import { DEFAULT_SYNTAX, type Intent, type TaskRef } from "../src/lib/types";
 import { textLostByMerge } from "../src/writer/transfer";
 import { Writer } from "../src/writer/Writer";
@@ -46,7 +50,7 @@ describe("promote and merge back", () => {
   it("edits the right line when a linked subtask above it moves along", async () => {
     const after = await run({ [A]: "- [ ] Cut 🌳 f\n- [ ] Frame 🆔 f\n    About\n- [ ] Roof 📅 2026-07-01" }, promote("Frame"));
     expect(after[A]).toBe("- [ ] Frame [[New]] 🆔 f\n- [ ] Roof 📅 2026-07-01");
-    expect(after[N]).toBe("project:: n\nparent_project:: a\n\nAbout\n\n- [ ] Cut\n");
+    expect(after[N]).toBe("---\nproject: n\nparent_project: a\n---\n\nAbout\n\n- [ ] Cut\n");
   });
   it("keep the indentation within descriptions", async () => {
     const note = "- [ ] Frame\n    ```py\n    if x:\n        y()\n    ```\n    - point\n        - detail\n    - [ ] cut";
@@ -66,7 +70,6 @@ describe("the project header", () => {
     for (const section of [null, "Garden"]) {
       const after = await run({ [A]: note }, () => ({ type: "addTask", path: A, section, task: { text: "new" } }));
       expect(after[A]).toBe("# Garden\nproject:: a\n\n- [ ] new\n\n## Design\n- [ ] a");
-      expect(parseProjectMeta(after[A] ?? "")?.id).toBe("a");
     }
   });
 });
@@ -140,3 +143,80 @@ describe("undo after changes made elsewhere", () => {
 const fail = (): never => {
   throw new Error("not a task");
 };
+
+describe("converting old project notes", () => {
+  it("makes properties of the fields and leaves the rest", () => {
+    expect(convertHeader("project:: tea\nproject_color:: #4a9\n\n## A\n- [ ] x\n")).toBe('---\nproject: tea\nproject_color: "#4a9"\n---\n\n## A\n- [ ] x\n');
+    expect(convertHeader("# Tea\nproject:: tea\ntext")).toBe("---\nproject: tea\n---\n\n# Tea\ntext");
+    expect(convertHeader("---\ntags: [a]\n---\nproject:: tea\nparent_project:: b\n\n- [ ] x")).toBe("---\nproject: tea\nparent_project: b\ntags: [a]\n---\n\n- [ ] x");
+    expect(convertHeader("project:: tea\r\n- [ ] x\r\n")).toBe("---\r\nproject: tea\r\n---\r\n\r\n- [ ] x\r\n");
+    expect(convertHeader("project:: tea")).toBe("---\nproject: tea\n---\n");
+    expect(convertHeader("project:: tea\nproject:: two\nproject_name:: 7: a")).toBe('---\nproject: tea\nproject_name: "7: a"\n---\n\nproject:: two');
+  });
+  it("results in a project, and only touches notes that are none yet", () => {
+    expect(parseProjectMeta(convertHeader("project:: tea\nproject_name:: A \"b\"\n") ?? "")).toMatchObject({ id: "tea" });
+    for (const text of ["text", "project:: Not Valid", "---\nproject: a\n---\nproject:: a", "- [ ] x\nproject:: late", "```\nproject:: code\n```", "project::"]) expect(convertHeader(text)).toBeNull();
+  });
+  it("can be undone", async () => {
+    const after = await run({ [A]: "project:: tea\n\n- [ ] x" }, () => ({ type: "convertProject", path: A }));
+    expect(after[A]).toBe("---\nproject: tea\n---\n\n- [ ] x");
+  });
+});
+
+describe("where a block is inserted", () => {
+  const after = (text: string, line: number) => text.split("\n")[insertionLine(text, line)];
+  it("is below what it would break", () => {
+    expect(after("- [ ] a\n\n    - [ ] b\n    - [ ] c\n\nend", 0)).toBe("    - [ ] c");
+    expect(after("- [ ] a\n- [ ] b\n    text\n\nend", 0)).toBe("    text");
+    expect(after("---\nproject: p\n---\n- [ ] a", 1)).toBe("- [ ] a");
+    expect(after("---\nproject: p\n---\n\n- [ ] a", 1)).toBe("---");
+    expect(insertionLine("---\nproject: p\n---\n\n- [ ] a", 1)).toBe(2);
+    expect(insertionLine("```\ncode\n\nmore\n```\n\nend", 1)).toBe(4);
+    expect(after("one\ntwo\n\nend", 0)).toBe("two");
+    expect(insertionLine("one\n\nend", 1)).toBe(1);
+    expect(insertionLine("", 0)).toBe(0);
+  });
+});
+
+describe("dates at the edges", () => {
+  it("stay readable", () => {
+    expect(addDays("9999-12-30", 5)).toBe("9999-12-31");
+    expect(addDays("0001-01-02", -5)).toBe("0001-01-01");
+    expect(shiftDate("9999-12-30", 1e5, false)).toBe("9999-12-31");
+  });
+  it("are both written if they were the wrong way round", () => {
+    const bar = { guessed: undefined } as unknown as Parameters<typeof resizedFields>[0];
+    const dates = { start: "2026-03-01", end: "2026-03-04" };
+    expect(resizedFields(bar, "end", dates)).toEqual({ end: dates.end });
+    expect(resizedFields(bar, "end", dates, true)).toEqual(dates);
+  });
+});
+
+describe("names", () => {
+  it("of people that have nothing to write remove the field", () => {
+    expect(setFields("- [ ] a 👤 Ann", { people: ["🎉"] }, DEFAULT_SYNTAX)).toBe("- [ ] a");
+    expect(setFields("- [ ] a", { people: ["🎉"] }, DEFAULT_SYNTAX)).toBe("- [ ] a");
+  });
+  it("of companion notes fit the file system, without half characters", () => {
+    const name = companionName("🎉".repeat(200));
+    expect(byteLength(name)).toBeLessThanOrEqual(240);
+    expect(name).toBe("🎉".repeat(60));
+    expect(companionName("Run `npm test`")).toBe("Run npm test");
+  });
+});
+
+describe("saved settings", () => {
+  it("fall back one by one where they are damaged", () => {
+    for (const saved of [null, undefined, "x", [], { board: null, presets: {}, syntax: 3 }]) expect(readSettings(saved)).toEqual(DEFAULT_SETTINGS);
+    const mixed = readSettings({
+      autocomplete: "sometimes", autocompleteMinChars: "2", newer: 1, board: { groupBy: "nothing", cardFields: ["due", "nope"], allLevels: true },
+      syntax: { statusChars: { todo: "x", done: "x" }, stampDates: false }, activity: { "a.md": { h: "2026-03-01" }, "b.md": 3 }, presets: [{ name: "A", filter: {} }, 7],
+    });
+    expect(mixed).toMatchObject({
+      autocomplete: "auto", autocompleteMinChars: 3, newer: 1, board: { groupBy: "status", cardFields: ["due"], allLevels: true, weekStart: 1 },
+      syntax: { statusChars: DEFAULT_SYNTAX.statusChars, stampDates: false }, activity: { "a.md": { h: "2026-03-01" } }, presets: [{ name: "A" }],
+    });
+    expect(DEFAULT_SETTINGS.activity).toEqual({});
+    expect(readSettings({}).activity).not.toBe(DEFAULT_SETTINGS.activity);
+  });
+});

@@ -1,7 +1,7 @@
 import { daysBetween, isIsoDate } from "../lib/dates";
 import { t } from "../lib/i18n";
 import { makeId } from "../lib/ids";
-import { columns, headerEnd, nestedFrom, parseLine, parseMilestones, parseNote } from "../lib/parser";
+import { columns, convertHeader, headerEnd, nestedFrom, parseLine, parseMilestones, parseNote } from "../lib/parser";
 import { cascade, type Move, moveOf, readableEnd, replaceDates, type RescheduleOptions, shiftedDates } from "../lib/reschedule";
 import { setFields, setStatus, setTag, setTitle, stamp } from "../lib/serializer";
 import { buildTree, subtree } from "../lib/tree";
@@ -94,6 +94,8 @@ export function runIntent(text: string, intent: LocalIntent, context: WriteConte
       break;
     case "moveMilestone":
       return { text: moveMilestone(text, intent.milestone, intent.date) };
+    case "convertProject":
+      return { text: convertHeader(text) ?? text };
     case "setParentProject":
       return { text: setParentProject(text, intent.id) };
   }

@@ -91,7 +91,7 @@ export class SettingsTab extends PluginSettingTab {
           },
           {
             name: t("Template for new projects"),
-            desc: t("The content of this note is added below the project field."),
+            desc: t("The content of this note goes into every new project."),
             control: {
               type: "file",
               key: "newProjectTemplate",

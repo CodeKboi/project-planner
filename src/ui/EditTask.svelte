@@ -15,7 +15,7 @@
     type TaskLink,
     type TaskSession,
   } from "./EditTaskModal";
-  import { confirmChildren, pickOption } from "./prompts";
+  import { confirmChildren, DATE_LIMITS, pickOption } from "./prompts";
 
   interface Row {
     node: TaskNode;
@@ -134,7 +134,7 @@
       await tick();
     }
   }
-  const send = (intent: Intent): Promise<boolean> => session.send(intent, refresh);
+  const send = (intent: Intent, step?: symbol): Promise<boolean> => session.send(intent, refresh, step);
 
   /** Undefined if cancelled, else whether open subtasks are completed too. */
   async function askChildren(node: TaskNode): Promise<boolean | undefined> {
@@ -158,6 +158,7 @@
       return;
     }
     await run(async () => {
+      const step = Symbol("save");
       const plan = planEdit(base, $state.snapshot(draft));
       const known = new Set(base.dependsOn.map(linkKey));
       const chosen = [...draft.dependsOn.filter((link) => !known.has(linkKey(link))), draft.parent ?? []].flat();
@@ -170,17 +171,17 @@
         const completeChildren = plan.edit.status === "done" ? await askChildren(session.node) : false;
         if (completeChildren === undefined || closed) return;
         const extra = completeChildren ? { completeChildren } : {};
-        if (!(await send({ type: "edit", task: session.ref(), ...plan.edit, ...extra }))) return;
+        if (!(await send({ type: "edit", task: session.ref(), ...plan.edit, ...extra }, step))) return;
       }
       for (const link of plan.dependencies) {
         const on = session.find(link);
         if (closed || !on) return;
-        if (!(await send({ type: "addDependency", task: session.ref(), on: session.ref(on) }))) return;
+        if (!(await send({ type: "addDependency", task: session.ref(), on: session.ref(on) }, step))) return;
       }
       if (plan.parent) {
         const parent = session.find(plan.parent);
         if (closed || !parent) return;
-        if (!(await send({ type: "setParent", task: session.ref(), parent: session.ref(parent) }))) return;
+        if (!(await send({ type: "setParent", task: session.ref(), parent: session.ref(parent) }, step))) return;
       }
       if (!closed) close();
     });
@@ -406,7 +407,7 @@
           {#each DATES as [key, name] (key)}
             <div class="field">
               <label for={`${uid}-${key}`}>{name}</label>
-              <input id={`${uid}-${key}`} type="date" bind:value={draft[key]} />
+              <input id={`${uid}-${key}`} type="date" {...DATE_LIMITS} bind:value={draft[key]} />
               {@render hint(key)}
             </div>
           {/each}

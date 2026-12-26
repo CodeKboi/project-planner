@@ -1,7 +1,7 @@
 import { type App, DropdownComponent, Modal, Notice, Setting } from "obsidian";
 import { t } from "../lib/i18n";
 import type { FieldEdits, PlannerApi } from "../lib/types";
-import { formButtons, labelled } from "./prompts";
+import { DATE_LIMITS, formButtons, labelled } from "./prompts";
 
 const DATES = { start: t("Start"), end: t("End"), due: t("Due") };
 /** Option value for no section. Other options are `#` plus the title, so no title can clash with it. */
@@ -64,7 +64,7 @@ export class QuickAddModal extends Modal {
 
     const dates = Object.entries(DATES).map(([key, name]) => {
       const setting = new Setting(form);
-      const input = setting.controlEl.createEl("input", { type: "date" });
+      const input = setting.controlEl.createEl("input", { type: "date", attr: DATE_LIMITS });
       labelled(setting, name, input);
       return { key: key as keyof typeof DATES, input };
     });

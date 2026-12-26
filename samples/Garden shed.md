@@ -1,5 +1,7 @@
-project:: garden-shed
-project_color:: #4a9
+---
+project: garden-shed
+project_color: "#4a9"
+---
 
 ## Design
 - [x] Measure the site 📅 2026-02-20 ✅ 2026-02-19

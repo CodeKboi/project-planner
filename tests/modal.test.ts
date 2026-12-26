@@ -3,7 +3,7 @@ import { parseNote } from "../src/lib/parser";
 import { buildTree } from "../src/lib/tree";
 import type { Project, TaskNode } from "../src/lib/types";
 import { statusCharErrors } from "../src/settings/SettingsTab";
-import { candidates, draftOf, findTask, linkTo, planEdit, rebase, type Draft } from "../src/ui/EditTaskModal";
+import { candidates, draftOf, findTask, linkTo, planEdit, rebase, TaskSession, type Draft } from "../src/ui/EditTaskModal";
 
 vi.mock("obsidian", () => ({ Modal: class {}, SuggestModal: class {}, PluginSettingTab: class {} }));
 vi.mock("../src/ui/EditTask.svelte", () => ({ default: {} }));
@@ -103,5 +103,22 @@ describe("statusCharErrors", () => {
     expect(statusCharErrors(chars)).toEqual({});
     expect(Object.keys(statusCharErrors({ ...chars, done: "" }))).toEqual(["done"]);
     expect(Object.keys(statusCharErrors({ ...chars, done: "-" }))).toEqual(["done", "cancelled"]);
+  });
+});
+
+describe("an open window", () => {
+  const start = (...lines: string[]) => {
+    let current = project(...lines);
+    const api = { store: { getProject: () => current } } as unknown as Parameters<typeof TaskSession.start>[1];
+    const session = TaskSession.start({} as never, api, "p.md", current.note.tasks[0]?.line ?? 0);
+    return { session, title: () => session?.node.task.parsed.title, set: (...next: string[]) => (current = project(...next)) };
+  };
+  it("stays with a task that is renamed elsewhere, and closes when it is gone", () => {
+    const { session, title, set } = start("- [ ] Weld", "- [ ] Paint");
+    set("- [/] Weld the frame", "- [ ] Paint");
+    expect(session?.refresh()).toBe(true);
+    expect(title()).toBe("Weld the frame");
+    set("- [ ] Paint");
+    expect(session?.refresh()).toBe(false);
   });
 });

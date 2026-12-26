@@ -222,11 +222,20 @@ export class TaskSession {
   /** Re-reads the task. False if it is gone. */
   refresh(): boolean {
     const project = this.api.store.getProject(this.path);
-    const node = project && findTask(project, linkTo(this.node), this.sending);
+    const node = project && (this.sameTask(project) ?? findTask(project, linkTo(this.node), this.sending));
     if (!project || !node) return false;
     this.project = project;
     this.node = node;
     return true;
+  }
+
+  /** If its line is the only one that reads differently, it is still this task, whatever it says now. */
+  private sameTask(project: Project): TaskNode | undefined {
+    const [old, now] = [this.project.note.tasks, project.note.tasks];
+    const at = old.findIndex(({ line }) => line === this.node.task.line);
+    const rest = old.length === now.length && old.every(({ parsed }, i) => i === at || parsed.raw === now[i]?.parsed.raw);
+    const task = rest ? now[at] : undefined;
+    return task && project.tree.byLine.get(task.line);
   }
 
   ref({ task }: TaskNode = this.node): TaskRef {
@@ -237,11 +246,11 @@ export class TaskSession {
     return (link.id && this.project.tree.byId.get(link.id)) || findTask(this.project, link);
   }
 
-  /** `after` runs while the edit still counts as ours, so a changed line is recognised. */
-  async send(intent: Intent, after: () => void): Promise<boolean> {
+  /** Edits with the same `step` are undone together. `after` runs while the edit still counts as ours, so a changed line is recognised. */
+  async send(intent: Intent, after: () => void, step?: symbol): Promise<boolean> {
     this.sending = true;
     try {
-      return (await this.api.dispatch(intent)).ok;
+      return (await this.api.dispatch(intent, { step })).ok;
     } finally {
       after();
       this.sending = false;

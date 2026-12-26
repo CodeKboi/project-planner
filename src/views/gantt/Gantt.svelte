@@ -441,9 +441,11 @@
     hold(
       row.uid,
       dates,
-      run(row, (node) =>
-        bar.kind === "suggested" ? actions.acceptDates([{ path, node, ...dates }]) : actions.setFields(path, node, resizedFields(bar, edge, dates)),
-      ),
+      run(row, (node) => {
+        if (bar.kind === "suggested") return actions.acceptDates([{ path, node, ...dates }]);
+        const { start, end, due } = node.task.parsed.fields;
+        return actions.setFields(path, node, resizedFields(bar, edge, dates, (start ?? "") > (end ?? due ?? "9")));
+      }),
     );
   }
   /** Writes suggested dates, moved by a number of days if they were dragged. */
@@ -810,7 +812,7 @@
       if (row.kind === "task") edit(row);
       else toggle(row);
     } else if (key === " ") toggle(row);
-    else if (key === "x" && row.kind === "task") complete(row);
+    else if (key.toLowerCase() === "x" && row.kind === "task") complete(row);
     else if (key === "Escape" && nudge) {
       dropNudge();
       spoken = t("Not moved");
@@ -1046,7 +1048,7 @@
   const barLabel = (row: TaskRow, bar: BarData) => barName(row, datesOf(row) ?? bar, today, locale);
   // The example is code, so the sentence is cut in two around it.
   const [beforeExample = "", afterExample = ""] = t(
-    "Run the command “{command}” to create one, or add a line like {example} to a note.",
+    "Run the command “{command}” to create one, or add a property like {example} to a note.",
     { command: t("New project") },
   ).split("{example}");
 </script>
@@ -1290,7 +1292,7 @@
     <div class="empty">
       {#if !data.projects.length}
         <p class="empty-title">{t("No projects yet")}</p>
-        <p>{beforeExample}<code>project:: my-project</code>{afterExample}</p>
+        <p>{beforeExample}<code>project: my-project</code>{afterExample}</p>
       {:else if !data.shown.length}
         <p class="empty-title">{t("Project not found")}</p>
         <p>{t("No note has the chosen project ID.")}</p>

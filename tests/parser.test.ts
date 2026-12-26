@@ -113,21 +113,17 @@ describe("parseNote", () => {
 });
 
 describe("parseProjectMeta", () => {
-  it("reads the inline form with optional fields", () => {
-    expect(parseProjectMeta("project:: garden-shed\nproject_color:: #4a9\nproject_name:: Shed\nparent_project:: home\nproject_status:: on hold\n")).toEqual({
+  it("reads the properties, of which most are optional", () => {
+    expect(parseProjectMeta("---\nproject: garden-shed\nproject_color: \"#4a9\"\nproject_name: Shed\nparent_project: home\nproject_status: on hold\n---\n")).toEqual({
       id: "garden-shed", color: "#4a9", name: "Shed", parentProject: "home", status: "on hold",
     });
   });
-  it("reads the frontmatter form", () => {
+  it("reads the sample note, and quotes", () => {
     expect(parseProjectMeta(readFileSync("samples/Website relaunch.md", "utf8"))?.id).toBe("website-relaunch");
     expect(parseProjectMeta('---\na: 1\nproject: "x-1"\n---\n')?.id).toBe("x-1");
   });
-  it("rejects notes without a valid header", () => {
-    expect(parseProjectMeta("project:: Not Valid")).toBeNull();
-    expect(parseProjectMeta("- [ ] a\nproject:: late")).toBeNull();
-    expect(parseProjectMeta(`${"\n".repeat(10)}project:: too-late`)).toBeNull();
-    expect(parseProjectMeta("text project:: inline")).toBeNull();
-    expect(parseProjectMeta("```\nproject:: code\n```")).toBeNull();
+  it("rejects notes without a valid ID in their properties", () => {
+    for (const text of ["---\nproject: Not Valid\n---", "project:: old-form", "project: no-properties", "---\nproject: unclosed", "\n---\nproject: late\n---"]) expect(parseProjectMeta(text)).toBeNull();
   });
 });
 
@@ -156,7 +152,7 @@ describe("milestones", () => {
   it("leaves out entries without a readable date, and is undefined without any", () => {
     expect(brief("milestones:", "  - name: A", "  - name: B", "    date: 2026-02-31", "  - just text", "  - date: soon", "  - {name: C", "  - name: D", "    date: 2026-03-01")).toEqual([["D", "2026-03-01"]]);
     for (const value of ["", " []", " 2026-03-01", " [", " [[[{{{", ` ${"[".repeat(50_000)}`]) expect(read(`milestones:${value}`)).toBeUndefined();
-    expect(parseProjectMeta("project:: p\n\nmilestones:\n  - name: A\n    date: 2026-03-01")?.milestones).toBeUndefined();
+    expect(parseProjectMeta("---\nproject: p\n---\n\nmilestones:\n  - name: A\n    date: 2026-03-01")?.milestones).toBeUndefined();
   });
   it("reads CRLF notes", () => {
     expect(parseMilestones("---\r\nmilestones:\r\n  - name: A\r\n    date: 2026-03-01\r\n---\r\n"))
@@ -165,8 +161,7 @@ describe("milestones", () => {
 });
 
 describe("projects with Windows line endings", () => {
-  it("reads both header forms", () => {
-    expect(parseProjectMeta("project:: p\r\nproject_name:: My plan\r\n- [ ] a\r\n")).toEqual({ id: "p", name: "My plan" });
+  it("reads them", () => {
     expect(parseProjectMeta("---\r\nproject: \"p\"\r\n---\r\n")).toEqual({ id: "p" });
   });
 });

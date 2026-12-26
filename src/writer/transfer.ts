@@ -26,6 +26,7 @@ export function pathsOf(intent: Intent): string[] {
     case "addTask":
     case "reconcile":
     case "setParentProject":
+    case "convertProject":
     case "acceptDates":
     case "moveMilestone":
       return [intent.path];
@@ -217,7 +218,7 @@ function promote(intent: Extract<Intent, { type: "promote" }>, text: string, con
   if (left > 0) note.removeLines(at + 1, at + left);
   note.update(at, (raw) => setTitle(raw, `${task.parsed.title} [[${baseName(intent.newPath)}]]`.trim()));
 
-  const parts = [`project:: ${intent.projectId}\nparent_project:: ${intent.parentId}`, about.join("\n"), lines.join("\n")];
+  const parts = [`---\nproject: ${intent.projectId}\nparent_project: ${intent.parentId}\n---`, about.join("\n"), lines.join("\n")];
   return { source: note.text(), created: `${parts.filter(Boolean).join("\n\n")}\n` };
 }
 

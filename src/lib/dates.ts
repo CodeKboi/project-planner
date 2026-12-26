@@ -1,6 +1,8 @@
 import type { IsoDate } from "./types";
 
 const DAY = 86_400_000;
+const FIRST = Date.parse("0001-01-01T00:00:00Z");
+const LAST = Date.parse("9999-12-31T00:00:00Z");
 
 /** True for a real calendar date written as YYYY-MM-DD. */
 export function isIsoDate(value: string): boolean {
@@ -9,9 +11,10 @@ export function isIsoDate(value: string): boolean {
   return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
-/** Calendar arithmetic in UTC, so daylight saving never shifts a day. */
+/** Calendar arithmetic in UTC, so daylight saving never shifts a day. Stops where years have more than four digits. */
 export function addDays(date: IsoDate, days: number): IsoDate {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+  const time = Date.parse(`${date}T00:00:00Z`) + days * DAY;
+  return new Date(Math.min(Math.max(time, FIRST), LAST)).toISOString().slice(0, 10);
 }
 
 /** 0 = Sunday … 6 = Saturday. */

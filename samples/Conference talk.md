@@ -1,5 +1,7 @@
-project:: conference-talk
-project_name:: Conference talk 2027
+---
+project: conference-talk
+project_name: "Conference talk 2027"
+---
 
 - [ ] Write the abstract
 - [ ] Build the slides

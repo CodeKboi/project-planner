@@ -158,7 +158,7 @@ export function nestedFrom(line: string): number | null {
 }
 
 /** Index after the closing `---`, or 0 without frontmatter. */
-function frontmatterEnd(lines: string[]): number {
+export function frontmatterEnd(lines: string[]): number {
   if (lines[0]?.trimEnd() !== "---") return 0;
   const end = lines.findIndex((line, i) => i > 0 && /^(?:---|\.\.\.)\s*$/.test(line));
   return end < 0 ? 0 : end + 1;
@@ -290,7 +290,7 @@ export function parseMilestones(text: string): FoundMilestone[] {
   return findMilestones(lines.slice(0, Math.max(0, frontmatterEnd(lines) - 1)));
 }
 
-/** The last line of the frontmatter and `project::` fields, above which no task may go. -1 without them. */
+/** The last line of the frontmatter, or of fields in the old form of a project note. Nothing may go above it. -1 without them. */
 export function headerEnd(lines: string[]): number {
   let end = frontmatterEnd(lines) - 1;
   for (let i = end + 1; i < Math.min(10, lines.length); i++) {
@@ -300,23 +300,15 @@ export function headerEnd(lines: string[]): number {
   return end;
 }
 
-/** Reads the `project::` header. Null if the note is not a project. */
+/** Reads the project properties. Null if the note is not a project. */
 export function parseProjectMeta(text: string): ProjectMeta | null {
   const lines = text.split("\n");
-  const inert = inertLines(lines);
   const values = new Map<string, string>();
-  const front = frontmatterEnd(lines);
-  const read = (line: string, pattern: RegExp) => {
-    const match = pattern.exec(line);
+  for (const line of lines.slice(1, Math.max(frontmatterEnd(lines) - 1, 1))) {
+    const match = /^(project|project_name|project_color|project_status|parent_project):\s(.*?)\r?$/.exec(line);
     const value = match?.[2]?.trim().replace(/^(["'])(.*)\1$/, "$2");
     if (match?.[1] && value && !values.has(match[1])) values.set(match[1], value);
-  };
-  for (let i = front; i < Math.min(10, lines.length); i++) {
-    const line = lines[i] ?? "";
-    if (CHECKBOX.test(line)) break;
-    if (!inert[i]) read(line, HEADER);
   }
-  for (const line of lines.slice(1, Math.max(front - 1, 1))) read(line, /^(project|project_name|project_color|project_status|parent_project):\s(.*?)\r?$/);
 
   const id = values.get("project");
   if (!id || !isProjectId(id)) return null;
@@ -331,3 +323,48 @@ export function parseProjectMeta(text: string): ProjectMeta | null {
   return meta;
 }
 
+/** A note with its `project::` lines turned into properties. Null if there is nothing to turn. */
+export function convertHeader(text: string): string | null {
+  const lines = text.split("\n");
+  const front = frontmatterEnd(lines);
+  const inert = inertLines(lines);
+  const old = front ? lines.slice(1, front - 1) : [];
+  const keys = new Set(old.map((line) => line.split(":")[0]));
+  const fields = new Map<number, [string, string]>();
+  for (let i = front; i < Math.min(10, lines.length); i++) {
+    const line = lines[i] ?? "";
+    if (CHECKBOX.test(line)) break;
+    const [, key, value] = (!inert[i] && HEADER.exec(line)) || [];
+    if (key && value?.trim() && !keys.has(key)) {
+      fields.set(i, [key, value.trim()]);
+      keys.add(key);
+    }
+  }
+  const id = [...fields.values()].find(([key]) => key === "project")?.[1];
+  if (id === undefined || !isProjectId(id) || parseProjectMeta(text)) return null;
+
+  const eol = lines[0]?.endsWith("\r") ? "\r" : "";
+  // A colour such as #4a9 would be a comment without quotes.
+  const properties = [...fields.values()].map(([key, value]) => `${key}: ${/^[\w-]+$/.test(value) ? value : JSON.stringify(value)}${eol}`);
+  const rest = lines.filter((_, i) => i >= front && !fields.has(i));
+  while (rest.length > 1 && blank(rest[0] ?? "")) rest.shift();
+  return [`---${eol}`, ...properties, ...old, `---${eol}`, ...(rest.length === 1 && !rest[0] ? [""] : [eol, ...rest])].join("\n");
+}
+
+/**
+ * The line after which a block can be put without breaking anything: past the properties, code, or the whole
+ * list or paragraph around `line`.
+ */
+export function insertionLine(text: string, line: number): number {
+  const lines = text.split("\n");
+  const inert = inertLines(lines);
+  const roots = scanListItems(lines, inert).filter(({ parent }) => parent < 0 || Object.is(parent, -0)).map((item) => ({ from: item.line, to: blockEnd(lines, inert, item.line) }));
+  let at = Math.max(line, headerEnd(lines));
+  for (let last = -1; last !== at; ) {
+    last = at;
+    for (const { from, to } of roots) if (from <= at && at <= to) at = to;
+    while (inert[at] && inert[at + 1]) at++;
+    if (!blank(lines[at] ?? "") && at + 1 < lines.length && !blank(lines[at + 1] ?? "")) at++;
+  }
+  return at;
+}

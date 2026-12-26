@@ -3,6 +3,7 @@ import type { Project, TaskNode } from "../../lib/types";
 interface Known {
   uid: string;
   line: number;
+  raw: string;
   title: string;
   id: string | undefined;
 }
@@ -20,12 +21,13 @@ export class TaskIds {
   }
 
   private read(project: Project): Map<number, string> {
-    const previous = this.byPath.get(project.path);
+    // A renamed note comes with another path, but what was read from it is the same object.
+    const previous = this.byPath.get(project.path) ?? [...this.byPath.values()].find((old) => old.project.note === project.note);
     if (previous?.project === project) return previous.uids;
 
     const left = new Set(previous?.known);
     const uids = new Map<number, string>();
-    let open = project.note.tasks.map(({ line, parsed }) => ({ line, title: parsed.title, id: parsed.fields.id }));
+    let open = project.note.tasks.map(({ line, parsed }) => ({ line, raw: parsed.raw, title: parsed.title, id: parsed.fields.id }));
     type Now = (typeof open)[number];
     const match = (same: (old: Known, now: Now) => boolean) => {
       open = open.filter((now) => {
@@ -37,14 +39,24 @@ export class TaskIds {
       });
     };
     if (left.size) {
-      const unchanged = new Map([...left].map((old) => [`${old.line} ${old.title}`, old]));
-      open = open.filter((now) => {
-        const old = unchanged.get(`${now.line} ${now.title}`);
-        if (!old || old.id !== now.id) return true;
+      // Most edits touch one place, so what reads the same up to there and from there on is the same.
+      const before = previous?.known ?? [];
+      const keep = (old: Known, now: Now) => {
         left.delete(old);
         uids.set(now.line, old.uid);
-        return false;
-      });
+      };
+      let start = 0;
+      for (let old = before[0], now = open[0]; old && now && old.raw === now.raw; old = before[++start], now = open[start]) keep(old, now);
+      let end = 0;
+      for (;;) {
+        const [old, now] = [before[before.length - 1 - end], open[open.length - 1 - end]];
+        if (!old || !now || old.raw !== now.raw || !left.has(old) || uids.has(now.line)) break;
+        keep(old, now);
+        end++;
+      }
+      open = open.slice(start, open.length - end);
+      match((old, now) => old.raw === now.raw && old.line === now.line);
+      match((old, now) => old.raw === now.raw);
       match((old, now) => now.id !== undefined && old.id === now.id);
       match((old, now) => old.title === now.title);
       // Only its text was changed.
@@ -56,6 +68,7 @@ export class TaskIds {
     const known = project.note.tasks.map(({ line, parsed }) => ({
       uid: uids.get(line) ?? "",
       line,
+      raw: parsed.raw,
       title: parsed.title,
       id: parsed.fields.id,
     }));

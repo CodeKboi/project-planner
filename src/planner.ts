@@ -32,6 +32,8 @@ export class Planner implements PlannerApi {
   private readonly leftAt = new Map<string, number>();
   /** Goes up with every edit and undo. */
   private edits = 0;
+  /** The last edit that others can still join. */
+  private lastStep: { step: symbol; edits: number } | undefined;
 
   /** End dates before they were changed by hand, by note and task, for "Reschedule dependents". */
   private readonly oldEnds = new Map<string, IsoDate>();
@@ -71,6 +73,12 @@ export class Planner implements PlannerApi {
     );
     plugin.registerEvent(
       vault.on("rename", (file, oldPath) => {
+        const { activity } = settings();
+        const log = activity[oldPath];
+        if (log) {
+          activity[file.path] = log;
+          delete activity[oldPath];
+        }
         this.store.rename(oldPath, file.path);
         this.writer.renamed(oldPath, file.path);
       }),
@@ -83,10 +91,15 @@ export class Planner implements PlannerApi {
     });
   }
 
-  dispatch(intent: Intent): Promise<EditResult> {
+  dispatch(intent: Intent, { step }: { step?: symbol } = {}): Promise<EditResult> {
     return this.enqueue(async () => {
       await this.catchUp([intent]);
-      const result = await this.run(intent, false);
+      const { edits } = this;
+      const joined = step !== undefined && this.lastStep?.step === step && this.lastStep.edits === edits;
+      const result = await this.run(intent, joined);
+      // To the notice about the first part it is still the same edit.
+      if (joined) this.edits = edits;
+      else if (result.ok && result.changed) this.lastStep = step && { step, edits: this.edits };
       if (result.ok && result.shifted?.count) this.reportShift(result.shifted);
       return result;
     });
@@ -207,6 +220,7 @@ export class Planner implements PlannerApi {
     this.log("edit", intent, result);
     if (!result.ok) return result;
     if (result.changed) this.edits++;
+    if (intent.type === "convertProject") return result;
 
     let joined = join || result.changed;
     for (const { path, id } of adopted) {

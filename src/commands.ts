@@ -2,12 +2,12 @@ import { type App, type Editor, normalizePath, Notice, type Plugin } from "obsid
 import { type Actions, noteNameError } from "./actions";
 import { t } from "./lib/i18n";
 import { makeProjectId } from "./lib/ids";
-import { parseLine } from "./lib/parser";
+import { convertHeader, frontmatterEnd, insertionLine, parseLine } from "./lib/parser";
 import type { DateField, Status, TaskRef } from "./lib/types";
 import { type Planner, taskRefAt } from "./planner";
 import type { PlannerSettings } from "./settings/settings";
 import { EditTaskModal } from "./ui/EditTaskModal";
-import { pickOption, promptDate, promptText } from "./ui/prompts";
+import { confirm, pickOption, promptDate, promptText } from "./ui/prompts";
 import { QuickAddModal } from "./ui/QuickAddModal";
 import { BOARD_VIEW, BoardView } from "./views/board/BoardView";
 import { GANTT_VIEW, GanttView } from "./views/gantt/GanttView";
@@ -39,6 +39,7 @@ export function registerCommands(plugin: Plugin, actions: Actions, settings: () 
     });
 
   plugin.addCommand({ id: "new-project", name: t("New project"), callback: () => void newProject(app, planner, settings()) });
+  plugin.addCommand({ id: "convert-projects", name: t("Convert old project notes"), callback: () => void convertProjects(app, planner) });
   plugin.addCommand({
     id: "add-task",
     name: t("Add task to project"),
@@ -118,6 +119,23 @@ export function registerCommands(plugin: Plugin, actions: Actions, settings: () 
   });
 }
 
+/** Projects used to be marked by `project::` in the text. */
+async function convertProjects(app: App, planner: Planner): Promise<void> {
+  const files = app.vault.getMarkdownFiles();
+  const old = (await Promise.all(files.map(async (file) => (convertHeader(await app.vault.cachedRead(file)) === null ? [] : [file.path])))).flat();
+  if (!old.length) {
+    new Notice(t("All project notes have the current format."));
+    return;
+  }
+  const agreed = await confirm(app, {
+    title: t("Convert old project notes?"),
+    text: t("These notes have their project ID in the text. It becomes a property at the top of the note; nothing else changes:"),
+    items: old,
+    confirmText: t("Convert"),
+  });
+  if (agreed) await planner.dispatchAll(old.map((path) => ({ type: "convertProject", path })));
+}
+
 /** Writes a code block that shows a project's graph: that of the note itself, or one to choose. */
 async function insertGraph(app: App, planner: Planner, editor: Editor, path: string): Promise<void> {
   const projects = planner.store.projects();
@@ -128,10 +146,8 @@ async function insertGraph(app: App, planner: Planner, editor: Editor, path: str
   const own = planner.store.getProject(path);
   const project = own ?? (await pickOption(app, projects.map((value) => ({ value, label: value.name })), t("Choose a project")));
   if (!project) return;
-  let { line } = editor.getCursor("to");
-  // Below the whole paragraph or list, so that no task is cut off from its subtasks.
+  const line = insertionLine(editor.getValue(), editor.getCursor("to").line);
   const isText = editor.getLine(line).trim() !== "";
-  while (isText && line < editor.lastLine() && editor.getLine(line + 1).trim()) line++;
   const end = { line, ch: editor.getLine(line).length };
   const after = isText && line < editor.lastLine() ? "" : "\n";
   editor.replaceRange(`${isText ? "\n\n" : ""}\`\`\`project-planner\n${project.meta.id}\n\`\`\`${after}`, isText ? end : { line, ch: 0 }, end);
@@ -185,9 +201,11 @@ async function newProject(app: App, planner: Planner, settings: PlannerSettings)
     const body = template ? await app.vault.read(template) : "";
     const path = pathFor(name);
     const id = makeProjectId(name, planner.store.ids());
-    // Properties only count at the top of a note, so in a template with properties the ID is one of them.
-    const properties = /^---\r?\n(?=[\s\S]*?^---\s*$)/m.exec(body)?.index === 0;
-    const content = properties ? body.replace(/^project:.*\r?\n/m, "").replace(/^---\r?\n/, `---\nproject: ${id}\n`) : `project:: ${id}\n\n${body}`;
+    // The properties of the template and those of the project belong in one block.
+    const lines = body.split("\n");
+    const front = frontmatterEnd(lines);
+    const properties = lines.slice(1, front).filter((line) => !line.startsWith("project:"));
+    const content = front ? ["---", `project: ${id}`, ...properties, ...lines.slice(front)].join("\n") : `---\nproject: ${id}\n---\n\n${body}`;
     await planner.create(path, content);
     const file = app.vault.getFileByPath(path);
     if (file) await app.workspace.getLeaf(false).openFile(file);

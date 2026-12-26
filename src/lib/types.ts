@@ -277,6 +277,8 @@ export type Intent =
   | { type: "addCompanion"; task: TaskRef; newPath: string; content: string }
   /** Points a sub-project note at another parent, after a move or a changed project ID. */
   | { type: "setParentProject"; path: string; id: string }
+  /** Turns the `project::` lines of older notes into properties. */
+  | { type: "convertProject"; path: string }
   /** Boxes were changed by hand in one note: stamp their dates and bring their parents in line. */
   | { type: "reconcile"; path: string; tasks: TaskRef[]; completeChildren?: boolean };
 
@@ -315,6 +317,7 @@ export interface TaskStore {
 export interface PlannerApi {
   store: TaskStore;
   /** Runs an edit. Failures have already been shown to the user as a notice. */
-  dispatch(intent: Intent): Promise<EditResult>;
+  /** Edits with the same `step` are undone together, unless something else changed in between. */
+  dispatch(intent: Intent, options?: { step?: symbol }): Promise<EditResult>;
   undo(): Promise<EditResult>;
 }

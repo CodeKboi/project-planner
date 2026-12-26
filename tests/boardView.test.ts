@@ -61,6 +61,34 @@ describe("following tasks", () => {
   });
 });
 
+describe("following tasks that look alike", () => {
+  const project = (path: string, text: string): Project => {
+    const note = parseNote(text);
+    return { path, meta: { id: "x" }, name: "a", note, tree: buildTree(note.tasks), subProjects: new Map() };
+  };
+  const list = (ids: TaskIds, p: Project) => p.note.tasks.map((t) => ids.of(p, p.tree.byLine.get(t.line)!));
+
+  it("isn't confused by a line above", () => {
+    const ids = new TaskIds();
+    const [a, b] = list(ids, project("a.md", "- [ ] Call 📅 2026-03-01\n- [ ] Call 📅 2026-03-02"));
+    expect(list(ids, project("a.md", "- [ ] New\n- [ ] Call 📅 2026-03-01\n- [ ] Call 📅 2026-03-02")).slice(1)).toEqual([a, b]);
+    expect(list(ids, project("a.md", "- [ ] Call 📅 2026-03-01\n- [ ] Call 📅 2026-03-02"))).toEqual([a, b]);
+    expect(list(ids, project("a.md", "- [ ] Call 📅 2026-03-02"))).toEqual([b]);
+  });
+  it("tells equal lines apart by their order", () => {
+    const ids = new TaskIds();
+    const [a, b] = list(ids, project("a.md", "- [ ] Same\n- [ ] Same"));
+    expect(list(ids, project("a.md", "- [ ] Same\n- [ ] Same\n- [ ] Other")).slice(0, 2)).toEqual([a, b]);
+    expect(list(ids, project("a.md", "- [x] Same\n- [ ] Same\n- [ ] Other")).slice(0, 2)).toEqual([a, b]);
+  });
+  it("goes on after the note is renamed", () => {
+    const ids = new TaskIds();
+    const before = project("a.md", "- [ ] A\n- [ ] B");
+    const uids = list(ids, before);
+    expect(list(ids, { ...before, path: "b.md" })).toEqual(uids);
+  });
+});
+
 describe("filters", () => {
   const { board } = DEFAULT_SETTINGS;
   it("restores what it can use", () => {

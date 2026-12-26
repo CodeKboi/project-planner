@@ -161,7 +161,7 @@ describe("sub-projects", () => {
   it("promotes a subtree and leaves one linked line", async () => {
     const after = await run({ [A]: note }, promote);
     expect(after[A]).toBe("project:: a\n\n- [ ] pre 🆔 pre\n- [/] Frame [[Sub]] 🆔 frame ⛔ pre 📅 2026-03-10\n- [ ] post ⛔ frame\n\n## Build");
-    expect(after[N]).toBe("project:: sub\nparent_project:: a\n\nAbout the frame\n\n- [x] cut 🆔 cut\n- [ ] weld ⛔ cut\n  - [ ] grind\n- [ ] linked\n");
+    expect(after[N]).toBe("---\nproject: sub\nparent_project: a\n---\n\nAbout the frame\n\n- [x] cut 🆔 cut\n- [ ] weld ⛔ cut\n  - [ ] grind\n- [ ] linked\n");
   });
   it("won't promote over an existing note", async () => {
     await refused({ [A]: note, [N]: "mine" }, promote);
@@ -183,7 +183,7 @@ describe("sub-projects", () => {
   });
   it("points a note at another parent, in either form", async () => {
     const set: Intent = { type: "setParentProject", path: N, id: "z" };
-    expect(await run({ [N]: "project:: s\nparent_project:: a\n" }, () => set)).toEqual({ [N]: "project:: s\nparent_project:: z\n" });
+    expect(await run({ [N]: "---\nproject: s\nparent_project: a\n---\n" }, () => set)).toEqual({ [N]: "---\nproject: s\nparent_project: z\n---\n" });
     expect(await run({ [N]: "---\nproject: s\nparent_project: a\n---\n" }, () => set)).toEqual({ [N]: "---\nproject: s\nparent_project: z\n---\n" });
   });
 });

@@ -277,7 +277,7 @@
 
   // The example is code, so the sentence is cut in two around it.
   const [beforeExample = "", afterExample = ""] = t(
-    "Run the command “{command}” to create one, or add a line like {example} to a note.",
+    "Run the command “{command}” to create one, or add a property like {example} to a note.",
     { command: t("New project") },
   ).split("{example}");
 
@@ -295,7 +295,7 @@
   {#if !data.projects.length}
     <div class="empty">
       <p class="empty-title">{t("No projects yet")}</p>
-      <p>{beforeExample}<code>project:: my-project</code>{afterExample}</p>
+      <p>{beforeExample}<code>project: my-project</code>{afterExample}</p>
     </div>
   {:else}
     {#if !board.total && isFiltered(filter)}
@@ -349,6 +349,7 @@
                 dragging={drag !== null}
                 keyboard={drag?.keyboard ?? false}
                 refused={refused.has(placeKey(place))}
+                fixed={!cell.column.droppable || lane.group?.droppable === false}
               />
             {/each}
           {/if}

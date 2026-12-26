@@ -101,12 +101,15 @@ export function promptText(
   });
 }
 
+/** Dates that can be picked. Without a limit, a year can be typed with six digits. */
+export const DATE_LIMITS = { min: "1900-01-01", max: "9999-12-31" };
+
 /** Null clears the date, undefined means cancelled. */
 export function promptDate(app: App, options: { title: string; value?: string }): Promise<string | null | undefined> {
   return ask<string | null | undefined>(app, options.title, undefined, (modal, finish) => {
     const form = modal.contentEl.createEl("form");
     const setting = new Setting(form);
-    const input = setting.controlEl.createEl("input", { type: "date" });
+    const input = setting.controlEl.createEl("input", { type: "date", attr: DATE_LIMITS });
     input.value = options.value ?? "";
     labelled(setting, t("Date"), input);
     // The browser blocks the submit by itself while the date is half typed.
