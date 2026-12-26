@@ -129,10 +129,12 @@
   {#if project && message === null}
     <div class="bar">
       <span class="name">{project.name}</span>
-      {@render button("zoom-out", t("Zoom out"), () => canvas?.zoomBy(-1))}
-      {@render button("zoom-in", t("Zoom in"), () => canvas?.zoomBy(1))}
-      {@render button("maximize", t("Fit to view"), () => canvas?.fit())}
-      {@render button("workflow", t("Open graph"), () => host.open(id))}
+      {#if !picture}
+        {@render button("zoom-out", t("Zoom out"), () => canvas?.zoomBy(-1))}
+        {@render button("zoom-in", t("Zoom in"), () => canvas?.zoomBy(1))}
+        {@render button("maximize", t("Fit to view"), () => canvas?.fit())}
+        {@render button("workflow", t("Open graph"), () => host.open(id))}
+      {/if}
     </div>
   {/if}
   <div class={["region", { hidden: picture }]} role="img" aria-label={project && t("Graph of {project}", { project: project.name })} data-ignore-swipe="true" bind:this={region}>
@@ -190,8 +192,10 @@
   }
   img {
     display: block;
+    box-sizing: border-box;
     max-width: 100%;
     margin: 0 auto;
+    padding: var(--size-4-2);
   }
   .surface {
     position: absolute;
