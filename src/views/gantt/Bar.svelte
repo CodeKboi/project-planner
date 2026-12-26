@@ -47,6 +47,7 @@
   role="button"
   tabindex={tabbable ? 0 : -1}
   aria-label={name}
+  data-tooltip-delay="0"
   data-key={rowKey}
   data-bar
 >

@@ -1136,7 +1136,7 @@
           ></div>
         </div>
 
-        <svg class="timeline" width={fullWidth} height={bodyHeight} role="group" aria-label="Timeline">
+        <svg class="timeline" width={fullWidth} height={bodyHeight} role="group" aria-label="Timeline" data-tooltip-delay="0">
           <defs>
             {#each ["start", "end"] as guessed (guessed)}
               <linearGradient id={`${uid}-fade-${guessed}`} x1={guessed === "start" ? 1 : 0} x2={guessed === "start" ? 0 : 1}>
@@ -1212,7 +1212,7 @@
                   transform={`translate(0 ${index * rowHeight})`}
                   role="button"
                   tabindex={row.key === tabbable ? 0 : -1}
-                  aria-label={milestoneName(milestone, milestone.date, today, locale)}
+                  aria-label={milestoneName(milestone, milestone.date, today, locale)} data-tooltip-delay="0"
                   data-key={row.key}
                   data-milestone={i}
                   data-part="milestone"
@@ -1248,6 +1248,7 @@
             style:top={`${index * rowHeight}px`}
             style:left={`${listWidth + Math.max(scrollLeft + 8, Math.min(x, scrollLeft + timelineWidth - 84))}px`}
             style:height={`${rowHeight - 6}px`}
+            data-tooltip-delay="0"
             aria-label={isSummary(row) ? `Accept suggested dates of ${offers.length} subtasks` : `Accept suggested dates of ${titleOf(row)}`}
             onclick={(event) => {
               event.stopPropagation();
@@ -1305,6 +1306,7 @@
   }
   .scroller {
     /* Labels in here are for screen readers, and Obsidian's tooltip for them fails on SVG. */
+    /* Obsidian's tooltips fail on SVG. It reads this after a delay, when a shape may be gone, so shapes also set that to 0. */
     --no-tooltip: true;
     flex: 1;
     min-height: 0;
