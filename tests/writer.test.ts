@@ -22,8 +22,11 @@ beforeEach(() => {
         files[path] = after;
         return Promise.resolve();
       },
+      read: (path) => Promise.resolve(files[path] ?? ""),
+      create: () => Promise.reject(new Error("not used")),
+      trash: () => Promise.reject(new Error("not used")),
     },
-    () => ({ syntax: DEFAULT_SYNTAX, today: "2026-03-10" }),
+    () => ({ syntax: DEFAULT_SYNTAX, today: "2026-03-10", writeRollups: false }),
   );
 });
 

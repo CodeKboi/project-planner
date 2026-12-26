@@ -1,7 +1,11 @@
-import type { App } from "obsidian";
+import { type App, MarkdownView, Notice } from "obsidian";
 import type { Drop } from "./lib/boardTypes";
-import type { Destination, NewTask, Status, TaskNode, TaskRef } from "./lib/types";
+import { makeProjectId } from "./lib/ids";
+import type { Destination, Intent, NewTask, Status, TaskChange, TaskNode, TaskRef } from "./lib/types";
 import type { Planner } from "./planner";
+import { EditTaskModal } from "./ui/EditTaskModal";
+import { confirm, confirmChildren, promptText } from "./ui/prompts";
+import { linksCutByMove, textLostByMerge } from "./writer/transfer";
 
 /**
  * What views do to tasks. Each asks the user first where the spec says so, makes one
@@ -18,35 +22,139 @@ export class Actions {
     const { line, parsed } = node.task;
     return { path, line, raw: parsed.raw, id: parsed.fields.id };
   }
+
+  private async send(intent: Intent): Promise<boolean> {
+    const result = await this.planner.dispatch(intent);
+    return result.ok && result.changed;
+  }
+
   /** Asks about open subtasks when completing a parent. */
-  setStatus(_path: string, _node: TaskNode, _status: Status): Promise<boolean> {
-    throw new Error("not implemented");
+  async setStatus(path: string, node: TaskNode, status: Status): Promise<boolean> {
+    const change = await this.askChildren(path, node, { status });
+    return change ? this.send({ type: "edit", task: this.ref(path, node), ...change }) : false;
   }
-  setText(_path: string, _node: TaskNode, _text: string): Promise<boolean> {
-    throw new Error("not implemented");
+
+  setText(path: string, node: TaskNode, text: string): Promise<boolean> {
+    return this.send({ type: "edit", task: this.ref(path, node), text });
   }
+
   /** Applies a drop. Asks about open subtasks, and lists the dependencies a move to another project cuts. */
-  drop(_path: string, _node: TaskNode, _drop: Drop): Promise<boolean> {
-    throw new Error("not implemented");
+  async drop(path: string, node: TaskNode, { change, move }: Drop): Promise<boolean> {
+    const full = change && (await this.askChildren(path, node, change));
+    if (full === null) return false;
+    const task = this.ref(path, node);
+    if (!move) return full ? this.send({ type: "edit", task, ...full }) : false;
+    if (move.path !== path && !(await this.confirmCut(node, true, "Move to another project?", "Move"))) return false;
+    return this.send({ type: "moveTask", task, to: move, change: full });
   }
-  place(_path: string, _node: TaskNode, _beside: TaskNode, _position: "before" | "after"): Promise<boolean> {
-    throw new Error("not implemented");
+
+  /** Null if the user cancels. */
+  private async askChildren(path: string, node: TaskNode, change: TaskChange): Promise<TaskChange | null> {
+    const open = change.status === "done" ? this.planner.openBelow(path, node.task.line) : 0;
+    const answer = open ? await confirmChildren(this.app, open) : "only";
+    if (answer === "cancel") return null;
+    return answer === "all" ? { ...change, completeChildren: true } : change;
   }
-  addTask(_to: Destination, _task: NewTask): Promise<boolean> {
-    throw new Error("not implemented");
+
+  /** Dependencies can't cross notes, so the user has to agree to losing them. */
+  private async confirmCut(node: TaskNode, withNode: boolean, title: string, confirmText: string): Promise<boolean> {
+    const links = linksCutByMove(node, withNode);
+    if (!links.length) return true;
+    return confirm(this.app, {
+      title,
+      text: "Dependencies only work within one note, so these will be removed:",
+      items: links.map(({ task, on }) => `“${task.task.parsed.title}” waits on “${on.task.parsed.title}”`),
+      confirmText,
+    });
   }
-  addSubtask(_path: string, _parent: TaskNode, _text: string): Promise<boolean> {
-    throw new Error("not implemented");
+
+  place(path: string, node: TaskNode, beside: TaskNode, position: "before" | "after"): Promise<boolean> {
+    return this.send({ type: "placeTask", task: this.ref(path, node), beside: this.ref(path, beside), position });
   }
-  undo(): Promise<boolean> {
-    throw new Error("not implemented");
+
+  addTask(to: Destination, task: NewTask): Promise<boolean> {
+    return this.send({ type: "addTask", ...to, task });
   }
+
+  addSubtask(path: string, parent: TaskNode, text: string): Promise<boolean> {
+    return this.send({ type: "addSubtask", parent: this.ref(path, parent), task: { text } });
+  }
+
+  async undo(): Promise<boolean> {
+    return (await this.planner.undo()).ok;
+  }
+
   /** Opens the edit modal. */
-  edit(_path: string, _node: TaskNode): void {
-    throw new Error("not implemented");
+  edit(path: string, node: TaskNode): void {
+    new EditTaskModal(this.app, this.planner, path, node.task.line).open();
   }
+
   /** Shows the task's line in the note. */
-  async jump(_path: string, _node: TaskNode): Promise<void> {
-    throw new Error("not implemented");
+  async jump(path: string, node: TaskNode): Promise<void> {
+    const file = this.app.vault.getFileByPath(path);
+    if (!file) return;
+    const { workspace } = this.app;
+    const open = workspace.getLeavesOfType("markdown").find(({ view }) => view instanceof MarkdownView && view.file?.path === path);
+    const leaf = open ?? workspace.getLeaf("tab");
+    const { line, parsed } = node.task;
+    await leaf.openFile(file, { active: true, eState: { line } });
+    await workspace.revealLeaf(leaf);
+    if (leaf.view instanceof MarkdownView && leaf.view.getMode() === "source") leaf.view.editor.setCursor({ line, ch: parsed.raw.length });
   }
+
+  /** Turns a subtree into a project note of its own. */
+  async promote(path: string, line: number): Promise<void> {
+    const project = this.planner.store.getProject(path);
+    const node = project?.tree.byLine.get(line);
+    if (!project || !node) return;
+    if (project.subProjects.has(line)) {
+      new Notice("This task already links to a sub-project.");
+      return;
+    }
+    const plain = node.task.parsed.title.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/(^|\s)#\S+/g, "");
+    const folder = path.slice(0, path.lastIndexOf("/") + 1);
+    const { metadataCache } = this.app;
+    const name = await promptText(this.app, {
+      title: "Promote to sub-project",
+      label: "Name of the new note",
+      value: `${project.name} – ${plain}`.replace(/[\\/:*?"<>|#^[\]]+/g, " ").replace(/\s+/g, " ").trim(),
+      // The link in the note uses the name alone, so it has to be unique in the vault.
+      validate: (value) => noteNameError(value) ?? (metadataCache.getFirstLinkpathDest(value, "") ? "A note with this name already exists" : null),
+    });
+    if (name === null || !(await this.confirmCut(node, false, "Remove dependencies?", "Promote"))) return;
+    const current = this.planner.store.getProject(path)?.tree.byLine.get(line);
+    if (current?.task.parsed.raw !== node.task.parsed.raw) {
+      new Notice("The task changed in the note, so nothing was written. Try again.");
+      return;
+    }
+    const projectId = makeProjectId(name, this.planner.store.ids());
+    await this.send({ type: "promote", task: this.ref(path, node), newPath: `${folder}${name}.md`, projectId, parentId: project.meta.id });
+  }
+
+  /** Brings a sub-project's tasks back into the parent note. */
+  async mergeBack(path: string, line: number): Promise<void> {
+    const project = this.planner.store.getProject(path);
+    const node = project?.tree.byLine.get(line);
+    const subPath = project?.subProjects.get(line);
+    const file = subPath === undefined ? null : this.app.vault.getFileByPath(subPath);
+    if (!node || !file) {
+      new Notice("This task doesn't link to a sub-project.");
+      return;
+    }
+    const lost = textLostByMerge(await this.app.vault.read(file));
+    const agreed = await confirm(this.app, {
+      title: "Merge the sub-project back?",
+      text: `The tasks of “${file.basename}” move under this task, and the note goes to the trash.${lost.length ? " Headings and text outside tasks stay behind in that note:" : ""}`,
+      items: lost,
+      confirmText: "Merge back",
+    });
+    if (agreed) await this.send({ type: "mergeBack", task: this.ref(path, node), subPath: file.path });
+  }
+}
+
+/** What is wrong with a note name, or null. */
+export function noteNameError(value: string): string | null {
+  if (!value.trim()) return "Enter a name";
+  if (/[\\/:*?"<>|#^[\]]/.test(value) || value.trim().startsWith(".")) return "A note name can't contain \\ / : * ? \" < > | # ^ [ ]";
+  return null;
 }

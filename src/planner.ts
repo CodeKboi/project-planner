@@ -1,10 +1,11 @@
-import { type App, type CachedMetadata, MarkdownView, moment, Notice, type Plugin, TFile } from "obsidian";
+import { type App, type CachedMetadata, MarkdownView, moment, normalizePath, Notice, type Plugin, TFile } from "obsidian";
 import { parseLine } from "./lib/parser";
 import { subtree } from "./lib/tree";
-import type { EditResult, Intent, ListItemRef, PlannerApi, Status, Task, TaskRef } from "./lib/types";
+import type { EditResult, Intent, ListItemRef, PlannerApi, Project, Status, Task, TaskRef } from "./lib/types";
 import type { PlannerSettings } from "./settings/settings";
 import { ProjectIndex, tickedTasks } from "./store/ProjectIndex";
-import { confirmChildren } from "./ui/prompts";
+import { confirm, confirmChildren } from "./ui/prompts";
+import { pathsOf } from "./writer/transfer";
 import { Writer } from "./writer/Writer";
 
 /** Obsidian types `moment` as a namespace, which hides that it can be called. */
@@ -17,15 +18,26 @@ export class Planner implements PlannerApi {
   private readonly app: App;
   private readonly writer: Writer;
   /** Text of our last write per note, to tell our own changes from the user's. */
-  private readonly written = new Map<string, string>();
+  private readonly written = new Map<string, string | null>();
+  private queue: Promise<unknown> = Promise.resolve();
   private knownConflicts = "";
 
   constructor(plugin: Plugin, private readonly settings: () => PlannerSettings) {
     this.app = plugin.app;
-    this.store = new ProjectIndex(() => settings().syntax.statusChars);
+    this.store = new ProjectIndex(
+      () => settings().syntax.statusChars,
+      (link, from) => this.app.metadataCache.getFirstLinkpathDest(link, from)?.path,
+    );
     this.writer = new Writer(
-      { process: (path, change) => this.process(path, change) },
-      () => ({ syntax: settings().syntax, today: todayIso() }),
+      {
+        read: (path) => this.read(path),
+        process: (path, change) => this.process(path, change),
+        create: (path, text) => this.create(path, text),
+        trash: async (path) => {
+          await this.app.fileManager.trashFile(this.file(path));
+        },
+      },
+      () => ({ syntax: settings().syntax, today: todayIso(), writeRollups: settings().subtasks.writeRollups }),
       (path, text) => this.written.set(path, text),
     );
 
@@ -42,20 +54,74 @@ export class Planner implements PlannerApi {
     workspace.onLayoutReady(() => void this.indexAll());
   }
 
-  async dispatch(intent: Intent): Promise<EditResult> {
-    const result = await this.writer.dispatch(intent);
-    this.log("edit", intent, result);
-    return this.finish(result);
+  dispatch(intent: Intent): Promise<EditResult> {
+    return this.enqueue(() => this.run(intent, false));
   }
 
-  async undo(): Promise<EditResult> {
-    return this.finish(await this.writer.undo());
+  undo(): Promise<EditResult> {
+    return this.enqueue(async () => this.finish(await this.writer.undo()));
+  }
+
+  /** One at a time, so that what follows from an edit joins that edit in the undo history. */
+  private enqueue(work: () => Promise<EditResult>): Promise<EditResult> {
+    const result = this.queue.then(work);
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  /** `before` is given when a box was ticked by hand, so the store already has the new state. */
+  private async run(intent: Intent, join: boolean, before?: Project): Promise<EditResult> {
+    const wasDone = new Map(pathsOf(intent).map((path) => [path, isComplete(before?.path === path ? before : this.store.getProject(path))]));
+    const adopted = this.adoptedBy(intent);
+    const result = this.finish(await this.writer.dispatch(intent, { join }));
+    this.log("edit", intent, result);
+    if (!result.ok) return result;
+
+    let joined = join || result.changed;
+    for (const { path, id } of adopted) {
+      this.finish(await this.writer.dispatch({ type: "setParentProject", path, id }, { join: joined }));
+      joined = true;
+    }
+    // A sub-project is one task in its parent, which opens and closes with it.
+    for (const [path, was] of wasDone) {
+      const parent = this.store.parentTask(path);
+      const done = isComplete(this.store.getProject(path));
+      if (!parent || done === was) continue;
+      const { line, parsed } = parent.node.task;
+      if (done === undefined || (parsed.status === "done") === done || parsed.status === "cancelled") continue;
+      const task = { path: parent.path, line, raw: parsed.raw, id: parsed.fields.id };
+      await this.run({ type: "setStatus", task, status: done ? "done" : "todo" }, joined);
+      joined = true;
+    }
+    return result;
+  }
+
+  /** Sub-projects whose linking task ends up in another project. */
+  private adoptedBy(intent: Intent): { path: string; id: string }[] {
+    if (intent.type === "mergeBack") {
+      const [parent, sub] = [this.store.getProject(intent.task.path), this.store.getProject(intent.subPath)];
+      return parent && sub ? this.store.childrenOf(sub.meta.id).map((path) => ({ path, id: parent.meta.id })) : [];
+    }
+    if (intent.type !== "moveTask" && intent.type !== "promote") return [];
+    const project = this.store.getProject(intent.task.path);
+    const id = intent.type === "promote" ? intent.projectId : this.store.getProject(intent.to.path)?.meta.id;
+    const node = project?.tree.byLine.get(intent.task.line);
+    if (!project || !node || id === undefined || id === project.meta.id) return [];
+    return subtree(node)
+      .filter((moved) => intent.type !== "promote" || moved !== node)
+      .flatMap((moved) => project.subProjects.get(moved.task.line) ?? [])
+      .map((path) => ({ path, id }));
   }
 
   /** Shows our own write at once, instead of when Obsidian has indexed it. */
   private finish(result: EditResult): EditResult {
     if (!result.ok) new Notice(result.reason);
-    else for (const [path, text] of this.written) if (this.store.getProject(path)) this.store.update(path, text);
+    for (const [path, text] of this.written) {
+      if (text === null) {
+        this.store.remove(path);
+        this.written.delete(path);
+      } else if (result.ok) this.store.update(path, text);
+    }
     return result;
   }
 
@@ -81,14 +147,38 @@ export class Planner implements PlannerApi {
     this.written.delete(file.path);
     const before = this.store.getProject(file.path);
     this.store.update(file.path, text, listItems(cache));
+    const after = this.store.getProject(file.path);
     // Only for the note being worked in: a change synced from elsewhere was handled there.
     if (ours || this.app.workspace.getActiveFile() !== file) return;
-    const ticked = tickedTasks(before, this.store.getProject(file.path));
-    if (ticked.length) void this.reconcile(file.path, ticked);
+    if (before && after && before.meta.id !== after.meta.id) void this.followNewId(before.meta.id, after.meta.id);
+    const ticked = tickedTasks(before, after);
+    if (before && ticked.length) void this.reconcile(before, ticked);
+  }
+
+  /** Sub-projects name their parent by its ID, so a changed one would leave them behind. */
+  private async followNewId(oldId: string, id: string): Promise<void> {
+    const children = this.store.childrenOf(oldId);
+    if (!children.length || this.store.ids().has(oldId)) return;
+    const agreed = await confirm(this.app, {
+      title: "Update sub-projects?",
+      text: `The project ID changed from "${oldId}" to "${id}". These sub-projects still point to the old one:`,
+      items: children,
+      confirmText: "Update them",
+    });
+    if (!agreed) return;
+    await this.enqueue(async () => {
+      let result: EditResult = { ok: true, changed: false };
+      for (const [i, path] of children.entries()) {
+        result = this.finish(await this.writer.dispatch({ type: "setParentProject", path, id }, { join: i > 0 }));
+        if (!result.ok) break;
+      }
+      return result;
+    });
   }
 
   /** Finishes what ticking boxes in the note began: dates, parents and, if wanted, open subtasks. */
-  private async reconcile(path: string, ticked: { task: Task; was: Status }[]): Promise<void> {
+  private async reconcile(before: Project, ticked: { task: Task; was: Status }[]): Promise<void> {
+    const { path } = before;
     const tasks = ticked.map(({ task }) => ({ path, line: task.line, raw: task.parsed.raw, id: task.parsed.fields.id }));
     const [first] = ticked;
     const [ref] = tasks;
@@ -102,7 +192,7 @@ export class Planner implements PlannerApi {
       }
       completeChildren = answer === "all";
     }
-    await this.dispatch({ type: "reconcile", path, tasks, completeChildren });
+    await this.enqueue(() => this.run({ type: "reconcile", path, tasks, completeChildren }, false, before));
   }
 
   /** How many open subtasks a task has, at any depth. */
@@ -114,9 +204,24 @@ export class Planner implements PlannerApi {
 
   private async process(path: string, change: (text: string) => string): Promise<void> {
     await this.saveEditors(path);
+    await this.app.vault.process(this.file(path), change);
+  }
+
+  private async read(path: string): Promise<string> {
+    await this.saveEditors(path);
+    return this.app.vault.read(this.file(path));
+  }
+
+  async create(path: string, text: string): Promise<void> {
+    const folder = path.slice(0, Math.max(0, path.lastIndexOf("/")));
+    if (folder && !this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(normalizePath(folder));
+    await this.app.vault.create(path, text);
+  }
+
+  private file(path: string): TFile {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) throw new Error(`${path} does not exist`);
-    await this.app.vault.process(file, change);
+    return file;
   }
 
   /** The editor saves up to two seconds after typing; an edit must start from what is on screen. */
@@ -139,6 +244,12 @@ export class Planner implements PlannerApi {
   private log(...message: unknown[]): void {
     if (this.settings().debug) console.debug("Project Planner:", ...message);
   }
+}
+
+/** Whether every task that counts is done. Undefined if there are none, or no project. */
+function isComplete(project: Project | undefined): boolean | undefined {
+  const counted = project?.tree.roots.filter((node) => node.task.parsed.status !== "cancelled") ?? [];
+  return counted.length ? counted.every((node) => node.task.parsed.status === "done") : undefined;
 }
 
 function listItems(cache: CachedMetadata): ListItemRef[] {

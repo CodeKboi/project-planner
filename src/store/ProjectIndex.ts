@@ -1,6 +1,6 @@
 import { parseNote, parseProjectMeta } from "../lib/parser";
-import { buildTree } from "../lib/tree";
-import type { ListItemRef, Project, Status, Task, TaskStore } from "../lib/types";
+import { buildTree, projectRollup } from "../lib/tree";
+import type { ListItemRef, Project, Rollup, Status, Task, TaskNode, TaskStore } from "../lib/types";
 
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/, "");
 
@@ -10,21 +10,28 @@ export class ProjectIndex implements TaskStore {
   private readonly notes = new Map<string, Project>();
   private readonly listeners = new Set<(path: string) => void>();
 
-  constructor(private readonly statusChars: () => Record<Status, string>) {}
+  constructor(
+    private readonly statusChars: () => Record<Status, string>,
+    /** The note a wikilink leads to. */
+    private readonly resolveLink: (link: string, from: string) => string | undefined = () => undefined,
+  ) {}
 
   /** Re-reads one note. Drops it if it is no longer a project. */
   update(path: string, text: string, items?: ListItemRef[]): void {
     const meta = parseProjectMeta(text);
     if (!meta) return this.remove(path);
     const note = parseNote(text, items, this.statusChars());
-    const previous = this.notes.get(path)?.meta.id;
-    this.notes.set(path, { path, meta, name: meta.name ?? fileName(path), note, tree: buildTree(note.tasks), subProjects: new Map() });
-    this.notify(path, previous === meta.id ? [] : [previous, meta.id]);
+    const previous = this.notes.get(path)?.meta;
+    this.notes.set(path, this.derive({ path, meta, name: meta.name ?? fileName(path), note }));
+    this.notify(path, previous?.id === meta.id ? [] : [previous?.id, meta.id]);
+    this.refreshParents([previous?.parentProject, meta.parentProject], new Set([path]));
   }
 
   remove(path: string): void {
-    const id = this.notes.get(path)?.meta.id;
-    if (this.notes.delete(path)) this.notify(path, [id]);
+    const meta = this.notes.get(path)?.meta;
+    if (!this.notes.delete(path)) return;
+    this.notify(path, [meta?.id]);
+    this.refreshParents([meta?.parentProject], new Set([path]));
   }
 
   rename(oldPath: string, path: string): void {
@@ -34,6 +41,50 @@ export class ProjectIndex implements TaskStore {
     this.notes.set(path, { ...project, path, name: project.meta.name ?? fileName(path) });
     this.notify(oldPath, []);
     this.notify(path, []);
+    this.refreshParents([project.meta.parentProject], new Set([path]));
+  }
+
+  /** The task in the parent project that links to this sub-project. */
+  parentTask(path: string): { path: string; node: TaskNode } | undefined {
+    const parentId = this.getProject(path)?.meta.parentProject;
+    const parent = this.projects().find((project) => project.meta.id === parentId);
+    const line = parent && [...parent.subProjects].find(([, sub]) => sub === path)?.[0];
+    const node = line === undefined ? undefined : parent?.tree.byLine.get(line);
+    return parent && node && { path: parent.path, node };
+  }
+
+  /** The notes whose `parent_project` is this ID. */
+  childrenOf(id: string): string[] {
+    return [...this.notes.values()].filter((project) => project.meta.parentProject === id).map((project) => project.path);
+  }
+
+  /** Adds the tree, with the roll-ups of the sub-projects its tasks link to. */
+  private derive(base: Pick<Project, "path" | "meta" | "name" | "note">): Project {
+    const subProjects = new Map<number, string>();
+    const rollups = new Map<number, Rollup>();
+    for (const { line, parsed } of base.note.tasks) {
+      for (const link of parsed.links) {
+        const path = this.resolveLink(link, base.path);
+        const sub = path === undefined || path === base.path ? undefined : this.notes.get(path);
+        if (!sub || sub.meta.parentProject !== base.meta.id) continue;
+        subProjects.set(line, sub.path);
+        const rollup = projectRollup(sub.tree);
+        if (rollup) rollups.set(line, rollup);
+        break;
+      }
+    }
+    return { ...base, subProjects, tree: buildTree(base.note.tasks, rollups) };
+  }
+
+  /** A sub-project shows in its parent, and that one in its own. `seen` stops at a loop. */
+  private refreshParents(ids: (string | undefined)[], seen: Set<string>): void {
+    for (const project of [...this.notes.values()]) {
+      if (!ids.includes(project.meta.id) || seen.has(project.path)) continue;
+      seen.add(project.path);
+      this.notes.set(project.path, this.derive(project));
+      this.notify(project.path, []);
+      this.refreshParents([project.meta.parentProject], seen);
+    }
   }
 
   getProject(path: string): Project | undefined {

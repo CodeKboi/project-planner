@@ -213,3 +213,23 @@ export function setTitle(raw: string, title: string): string {
   if (!placed) segments.unshift({ kind: "text", raw: segments.length ? `${text} ` : text });
   return finish(line, segments, text);
 }
+
+/** Swaps, adds or removes a tag in the text. */
+export function setTag(raw: string, { from, to }: { from?: string; to?: string }): string {
+  const line = parseLine(raw);
+  if (!line || from === to) return raw;
+  const segments = [...line.segments];
+  const added = to && !line.tags.includes(to) ? to : "";
+  if (from && line.tags.includes(from)) {
+    const pattern = new RegExp(`(^|\\s)${from.replace(/[/\\^$*+?.()|[\]{}-]/g, "\\$&")}(?![\\p{L}\\p{N}\\p{Extended_Pictographic}_/-])`, "u");
+    const at = segments.findIndex((s) => s.kind === "text" && pattern.test(s.raw));
+    const segment = segments[at];
+    if (segment) segments[at] = { kind: "text", raw: segment.raw.replace(pattern, (_, gap: string) => (added ? gap + added : "")) };
+  } else if (added) {
+    const at = segments.findIndex((s) => s.kind === "text" && s.raw.trim());
+    const segment = segments[at];
+    if (segment) segments[at] = { kind: "text", raw: segment.raw.replace(/\s*$/, (gap) => ` ${added}${gap}`) };
+    else segments.unshift({ kind: "text", raw: segments.length ? `${added} ` : added });
+  }
+  return serializeLine({ ...line, segments });
+}

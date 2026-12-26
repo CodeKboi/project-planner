@@ -2,8 +2,11 @@ import type { IsoDate, Rollup, Task, TaskNode, TaskTree, TaskWarning, WarningKin
 
 type Warn = (kind: WarningKind, node: TaskNode, message: string) => void;
 
-/** Builds the task tree, resolves IDs and computes roll-ups. Expects tasks in note order. */
-export function buildTree(tasks: Task[]): TaskTree {
+/**
+ * Builds the task tree, resolves IDs and computes roll-ups. Expects tasks in note order.
+ * `linked` holds the roll-ups of sub-project notes, by the line of the task that links to them.
+ */
+export function buildTree(tasks: Task[], linked?: Map<number, Rollup>): TaskTree {
   const nodes = tasks.map(createNode);
   const byLine = new Map(nodes.map((node) => [node.task.line, node]));
   const byId = new Map<string, TaskNode>();
@@ -32,12 +35,19 @@ export function buildTree(tasks: Task[]): TaskTree {
     }
   }
   for (const node of topDown.reverse()) {
-    node.rollup = rollUp(node);
+    node.rollup = rollUp(node, linked?.get(node.task.line));
     warnChildDates(node, warn);
   }
 
   warnings.sort((a, b) => a.line - b.line);
   return { roots, byLine, byId, warnings };
+}
+
+/** A whole project as if it were one task. Undefined for a project without open or done tasks. */
+export function projectRollup({ roots }: TaskTree): Rollup | undefined {
+  const children = roots.filter((node) => node.task.parsed.status !== "cancelled");
+  if (!children.length) return undefined;
+  return { progress: averageProgress(children), progressRolledUp: true, ...spanOf(children), datesRolledUp: true, ...countDone(children) };
 }
 
 /** The node followed by all its descendants, parents before children. */
@@ -219,27 +229,36 @@ function countedChildren(node: TaskNode): TaskNode[] {
 }
 
 /** Needs the children's roll-ups to be in place. */
-function rollUp(node: TaskNode): Rollup {
+function rollUp(node: TaskNode, linked?: Rollup): Rollup {
   const { fields, status } = node.task.parsed;
   const children = countedChildren(node);
   const isParent = children.length > 0;
 
   const own = { start: fields.start, end: fields.end ?? fields.due };
-  const span = {
-    start: extreme(children.map((child) => child.rollup.start), (a, b) => a < b),
-    end: extreme(children.map((child) => child.rollup.end), (a, b) => a > b),
-  };
+  // Subtasks in this note come first; promoting a task moves all of them to the linked one.
+  const fromLink = isParent ? undefined : linked;
+  const span = fromLink ? { start: fromLink.start, end: fromLink.end } : spanOf(children);
   const datesRolledUp = !fields.start && !fields.end && Boolean(span.start ?? span.end);
 
   return {
-    progress: isParent ? averageProgress(children) : status === "done" ? 100 : fields.progress,
-    progressRolledUp: isParent,
+    progress: isParent ? averageProgress(children) : fromLink ? fromLink.progress : status === "done" ? 100 : fields.progress,
+    progressRolledUp: isParent || fromLink !== undefined,
     ...(datesRolledUp ? span : own),
     datesRolledUp,
-    childDone: children.filter((child) => child.task.parsed.status === "done").length,
-    childTotal: children.length,
+    ...(fromLink ? { childDone: fromLink.childDone, childTotal: fromLink.childTotal } : countDone(children)),
   };
 }
+
+function spanOf(nodes: TaskNode[]): { start: IsoDate | undefined; end: IsoDate | undefined } {
+  return {
+    start: extreme(nodes.map((node) => node.rollup.start), (a, b) => a < b),
+    end: extreme(nodes.map((node) => node.rollup.end), (a, b) => a > b),
+  };
+}
+const countDone = (nodes: TaskNode[]) => ({
+  childDone: nodes.filter((node) => node.task.parsed.status === "done").length,
+  childTotal: nodes.length,
+});
 
 function averageProgress(children: TaskNode[]): number {
   const hours = children.map((child) => child.task.parsed.fields.hours ?? 0);

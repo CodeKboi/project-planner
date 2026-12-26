@@ -1,10 +1,12 @@
 import { type App, type Editor, normalizePath, Notice, type Plugin } from "obsidian";
+import { type Actions, noteNameError } from "./actions";
+import { makeProjectId } from "./lib/ids";
 import { parseLine } from "./lib/parser";
 import type { DateField, Status, TaskRef } from "./lib/types";
 import { type Planner, taskRefAt } from "./planner";
 import type { PlannerSettings } from "./settings/settings";
 import { EditTaskModal } from "./ui/EditTaskModal";
-import { confirmChildren, pickOption, promptDate, promptText } from "./ui/prompts";
+import { pickOption, promptDate, promptText } from "./ui/prompts";
 import { QuickAddModal } from "./ui/QuickAddModal";
 
 const STATUS_LABELS: { label: string; value: Status }[] = [
@@ -14,8 +16,9 @@ const STATUS_LABELS: { label: string; value: Status }[] = [
   { label: "Cancelled", value: "cancelled" },
 ];
 
-export function registerCommands(plugin: Plugin, planner: Planner, settings: () => PlannerSettings): void {
+export function registerCommands(plugin: Plugin, actions: Actions, settings: () => PlannerSettings): void {
   const { app } = plugin;
+  const { planner } = actions;
 
   /** A command that needs the cursor on a task of a project note. */
   const onTask = (id: string, name: string, run: (task: TaskRef) => Promise<unknown>) =>
@@ -53,9 +56,21 @@ export function registerCommands(plugin: Plugin, planner: Planner, settings: () 
   onTask("indent-task", "Indent task", (task) => planner.dispatch({ type: "indent", task }));
   onTask("outdent-task", "Outdent task", (task) => planner.dispatch({ type: "outdent", task }));
 
+  onTask("promote", "Promote to sub-project", async ({ path, line }) => {
+    await planner.refresh(path);
+    await actions.promote(path, line);
+  });
+  onTask("merge-back", "Merge sub-project back", async ({ path, line }) => {
+    await planner.refresh(path);
+    await actions.mergeBack(path, line);
+  });
+
   onTask("set-status", "Set status", async (task) => {
     const status = await pickOption(app, STATUS_LABELS, "Choose a status");
-    if (status) await setStatus(app, planner, task, status);
+    if (!status) return;
+    await planner.refresh(task.path);
+    const node = planner.store.getProject(task.path)?.tree.byLine.get(task.line);
+    if (node) await actions.setStatus(task.path, node, status);
   });
   const dates: [DateField, string][] = [["due", "due date"], ["start", "start date"], ["end", "end date"]];
   for (const [field, label] of dates) {
@@ -77,20 +92,6 @@ export function registerCommands(plugin: Plugin, planner: Planner, settings: () 
   });
 }
 
-async function setStatus(app: App, planner: Planner, task: TaskRef, status: Status): Promise<void> {
-  let completeChildren = false;
-  if (status === "done") {
-    await planner.refresh(task.path);
-    const open = planner.openBelow(task.path, task.line);
-    if (open) {
-      const answer = await confirmChildren(app, open);
-      if (answer === "cancel") return;
-      completeChildren = answer === "all";
-    }
-  }
-  await planner.dispatch({ type: "setStatus", task, status, completeChildren });
-}
-
 async function newProject(app: App, planner: Planner, settings: PlannerSettings): Promise<void> {
   const folder = settings.newProjectFolder.trim() ? normalizePath(settings.newProjectFolder.trim()) : "";
   const pathFor = (name: string) => normalizePath(`${folder}/${name.trim()}.md`);
@@ -99,9 +100,7 @@ async function newProject(app: App, planner: Planner, settings: PlannerSettings)
     label: "Name",
     placeholder: "Garden shed",
     validate: (value) => {
-      if (!value.trim()) return "Enter a name";
-      if (/[\\/:*?"<>|#^[\]]/.test(value) || value.trim().startsWith(".")) return "A note name can't contain \\ / : * ? \" < > | # ^ [ ]";
-      return app.vault.getAbstractFileByPath(pathFor(value)) ? "A note with this name already exists" : null;
+      return noteNameError(value) ?? (app.vault.getAbstractFileByPath(pathFor(value)) ? "A note with this name already exists" : null);
     },
   });
   if (name === null) return;
@@ -111,19 +110,12 @@ async function newProject(app: App, planner: Planner, settings: PlannerSettings)
     const template = templatePath ? app.vault.getFileByPath(normalizePath(templatePath)) : null;
     if (templatePath && !template) new Notice(`The template ${templatePath} was not found.`);
     const body = template ? await app.vault.read(template) : "";
-    if (folder && !app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-    const file = await app.vault.create(pathFor(name), `project:: ${projectId(name, planner.store.ids())}\n\n${body}`);
-    await app.workspace.getLeaf(false).openFile(file);
+    const path = pathFor(name);
+    await planner.create(path, `project:: ${makeProjectId(name, planner.store.ids())}\n\n${body}`);
+    const file = app.vault.getFileByPath(path);
+    if (file) await app.workspace.getLeaf(false).openFile(file);
   } catch (error) {
     console.error("Project Planner: could not create the project", error);
     new Notice("The project note could not be created.");
   }
-}
-
-/** The whole name as an ID, numbered if it is taken. */
-function projectId(name: string, taken: Set<string>): string {
-  const base = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
-  let id = base;
-  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-  return id;
 }

@@ -1,11 +1,38 @@
 import { type App, normalizePath, type Plugin, PluginSettingTab, type Setting, type SettingDefinitionItem } from "obsidian";
+import { CARD_FIELDS, type CardField, type GroupBy } from "../lib/boardTypes";
 import type { Status, SyntaxOptions } from "../lib/types";
 import { labelled } from "../ui/prompts";
 import type { PlannerSettings } from "./settings";
 
 type StatusChars = SyntaxOptions["statusChars"];
 type SyntaxKey = "defaultStyle" | "dependencyFormat" | "stampDates";
-type Key = Exclude<keyof PlannerSettings, "syntax" | "tasksNoticeShown"> | SyntaxKey;
+type BoardKey = "groupBy" | "allLevels" | "weekStart";
+type SubtaskKey = keyof PlannerSettings["subtasks"];
+type Key =
+  | Exclude<keyof PlannerSettings, "syntax" | "tasksNoticeShown" | "board" | "subtasks" | "presets">
+  | SyntaxKey
+  | BoardKey
+  | SubtaskKey
+  | `card-${CardField}`;
+
+const GROUP_NAMES: Record<GroupBy, string> = {
+  status: "Status",
+  due: "Due date",
+  project: "Project",
+  section: "Section",
+  priority: "Priority",
+  person: "Person",
+  tag: "Tag",
+};
+const CARD_FIELD_NAMES: Record<CardField, string> = {
+  project: "Project",
+  due: "Due date",
+  progress: "Progress",
+  priority: "Priority",
+  people: "People",
+  subtasks: "Subtask count",
+  blocked: "Blocked badge",
+};
 
 const STATUS_NAMES: Record<Status, string> = {
   todo: "To do",
@@ -134,6 +161,53 @@ export class SettingsTab extends PluginSettingTab {
       },
       {
         type: "group",
+        heading: "Subtasks",
+        items: [
+          {
+            name: "Write roll-ups to the note",
+            desc: "Keeps the progress and dates of parent tasks up to date in the note. This replaces dates you set on a parent yourself.",
+            control: { type: "toggle", key: "writeRollups" },
+          },
+          {
+            name: "Visible levels",
+            desc: "How many levels of subtasks views show before they collapse.",
+            control: {
+              type: "number",
+              key: "visibleDepth",
+              min: 1,
+              step: 1,
+              validate: (value) => (Number.isInteger(value) && value >= 1 ? undefined : "Enter a whole number, 1 or higher."),
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: "Board",
+        items: [
+          {
+            name: "Default grouping",
+            desc: "Used when you open a new board.",
+            control: { type: "dropdown", key: "groupBy", options: GROUP_NAMES },
+          },
+          {
+            name: "Show subtasks as separate cards",
+            desc: "Otherwise they are a checklist on their parent’s card.",
+            control: { type: "toggle", key: "allLevels" },
+          },
+          {
+            name: "Week starts on",
+            desc: "Decides which due dates count as this week and next week.",
+            control: { type: "dropdown", key: "weekStart", options: { "1": "Monday", "0": "Sunday" } },
+          },
+          ...CARD_FIELDS.map((field) => ({
+            name: `Show on cards: ${CARD_FIELD_NAMES[field].toLowerCase()}`,
+            control: { type: "toggle" as const, key: `card-${field}` as const },
+          })),
+        ],
+      },
+      {
+        type: "group",
         heading: "Advanced",
         items: [
           {
@@ -148,12 +222,22 @@ export class SettingsTab extends PluginSettingTab {
 
   getControlValue(key: string): unknown {
     const settings = this.getSettings();
-    return { ...settings, ...settings.syntax }[key as Key];
+    const { board } = settings;
+    if (key === "weekStart") return String(board.weekStart);
+    if (key.startsWith("card-")) return board.cardFields.includes(key.slice(5) as CardField);
+    return ({ ...settings, ...settings.syntax, ...settings.subtasks, ...board } as Record<string, unknown>)[key];
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
     const settings = this.getSettings();
     if (key in settings.syntax) this.setSyntax({ [key]: value });
+    else if (key in settings.subtasks) settings.subtasks = { ...settings.subtasks, [key]: value };
+    else if (key === "weekStart") settings.board = { ...settings.board, weekStart: value === "0" ? 0 : 1 };
+    else if (key.startsWith("card-")) {
+      const field = key.slice(5) as CardField;
+      const shown = CARD_FIELDS.filter((other) => (other === field ? value === true : settings.board.cardFields.includes(other)));
+      settings.board = { ...settings.board, cardFields: shown };
+    } else if (key in settings.board) settings.board = { ...settings.board, [key]: value };
     else {
       const isPath = key === "newProjectFolder" || key === "newProjectTemplate";
       // normalizePath turns an empty path into "/".

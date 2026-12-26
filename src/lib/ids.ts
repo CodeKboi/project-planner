@@ -17,3 +17,11 @@ export function makeId(text: string, taken: Iterable<string>): string {
   for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
   return id;
 }
+
+/** A whole name as a project ID, numbered if it is taken. */
+export function makeProjectId(name: string, taken: Set<string>): string {
+  const base = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+}

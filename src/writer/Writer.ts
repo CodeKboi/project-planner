@@ -1,13 +1,19 @@
 import type { EditResult, Intent } from "../lib/types";
-import { applyIntent, EditError, type WriteContext } from "./apply";
+import { EditError, type WriteContext } from "./apply";
+import { applyAcross, type FileChange, pathsOf } from "./transfer";
 
-/** The one file operation the writer needs. Obsidian's `vault.process` in the plugin. */
+/** The file operations the writer needs. Obsidian's vault in the plugin. */
 export interface NoteFiles {
+  read(path: string): Promise<string>;
+  /** Changes a note atomically. */
   process(path: string, change: (text: string) => string): Promise<void>;
+  /** Fails if the note exists. */
+  create(path: string, text: string): Promise<void>;
+  trash(path: string): Promise<void>;
 }
 
 /** The lines an edit replaced, with the text around them to find them again. */
-interface UndoStep {
+interface LineStep {
   path: string;
   start: number;
   before: string[];
@@ -16,52 +22,116 @@ interface UndoStep {
   above: string | undefined;
   below: string | undefined;
 }
+/** A note that was created or removed as a whole. */
+interface FileStep {
+  path: string;
+  before: string | null;
+  after: string | null;
+}
+type UndoStep = LineStep | FileStep;
+const isLineStep = (step: UndoStep): step is LineStep => "start" in step;
 
 const UNDO_LIMIT = 100;
 
 /** Runs every edit of every view, one at a time, and remembers how to undo it. */
 export class Writer {
-  private readonly steps: UndoStep[] = [];
+  /** Each entry is undone as a whole. */
+  private readonly history: UndoStep[][] = [];
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly files: NoteFiles,
     private readonly context: () => WriteContext,
-    /** Told the note's full text after each write, before anyone else sees it. */
-    private readonly onWrite: (path: string, text: string) => void = () => {},
+    /** Told a note's full text after each write, before anyone else sees it. Null if the note is gone. */
+    private readonly onWrite: (path: string, text: string | null) => void = () => {},
   ) {}
 
-  dispatch(intent: Intent): Promise<EditResult> {
-    const path = intentPath(intent);
+  /** With `join`, undo takes the edit back together with the one before. */
+  dispatch(intent: Intent, { join = false } = {}): Promise<EditResult> {
     return this.enqueue(async () => {
-      let step: UndoStep | null = null;
-      await this.write(path, (text) => {
-        const next = applyIntent(text, intent, this.context());
-        step = next === text ? null : diff(path, text, next);
-        return next;
-      });
-      if (!step) return { ok: true, changed: false };
-      this.steps.push(step);
-      if (this.steps.length > UNDO_LIMIT) this.steps.shift();
+      const steps = await this.apply(pathsOf(intent), (read) => applyAcross(intent, read, this.context()));
+      if (!steps.length) return { ok: true, changed: false };
+      const last = this.history[this.history.length - 1];
+      if (join && last) last.push(...steps);
+      else this.history.push(steps);
+      if (this.history.length > UNDO_LIMIT) this.history.shift();
       return { ok: true, changed: true };
     });
   }
 
   undo(): Promise<EditResult> {
     return this.enqueue(async () => {
-      const step = this.steps.pop();
-      if (!step) return { ok: false, reason: "There is nothing to undo." };
-      await this.write(step.path, (text) => revert(text, step));
+      const entry = this.history.pop();
+      if (!entry) return { ok: false, reason: "There is nothing to undo." };
+      // Notes that were removed have nothing to read.
+      const gone = new Set(entry.filter((step) => !isLineStep(step) && step.after === null).map((step) => step.path));
+      const paths = [...new Set(entry.map((step) => step.path))].filter((path) => !gone.has(path));
+      await this.apply(paths, (read) => revertAll(entry, read));
       return { ok: true, changed: true };
     });
   }
 
   /** Keeps undo working after a note is renamed. */
   renamed(oldPath: string, path: string): void {
-    for (const step of this.steps) if (step.path === oldPath) step.path = path;
+    for (const step of this.history.flat()) if (step.path === oldPath) step.path = path;
   }
 
-  private async write(path: string, change: (text: string) => string): Promise<void> {
+  /** Works out the changes and writes them. With one note this is atomic; with more, a failure puts the others back. */
+  private async apply(paths: string[], plan: (read: (path: string) => string) => FileChange[]): Promise<UndoStep[]> {
+    const [only] = paths;
+    let changes: FileChange[] = [];
+    if (paths.length === 1 && only !== undefined) {
+      let extra = false;
+      await this.process(only, (text) => {
+        changes = plan(() => text);
+        extra = changes.some((change) => change.path !== only || change.after === null);
+        return extra ? text : (changes[0]?.after ?? text);
+      });
+      if (extra) await this.commit(changes);
+    } else {
+      const texts = new Map<string, string>();
+      for (const path of paths) texts.set(path, await this.files.read(path));
+      changes = plan((path) => {
+        const text = texts.get(path);
+        if (text === undefined) throw new Error(`${path} was not read`);
+        return text;
+      });
+      await this.commit(changes);
+    }
+    return changes.filter((change) => change.before !== change.after).map(toStep);
+  }
+
+  private async commit(changes: FileChange[]): Promise<void> {
+    const done: FileChange[] = [];
+    try {
+      for (const change of changes) {
+        await this.write(change);
+        done.push(change);
+      }
+    } catch (error) {
+      for (const { path, before, after } of done.reverse()) await this.write({ path, before: after, after: before });
+      throw error;
+    }
+  }
+
+  private async write({ path, before, after }: FileChange): Promise<void> {
+    if (before === after) return;
+    if (before === null && after !== null) {
+      await this.files.create(path, after);
+      this.onWrite(path, after);
+    } else if (after === null) {
+      if ((await this.files.read(path)) !== before) throw new EditError("The note changed in the meantime, so nothing was written. Try again.");
+      await this.files.trash(path);
+      this.onWrite(path, null);
+    } else {
+      await this.process(path, (text) => {
+        if (text !== before) throw new EditError("The note changed in the meantime, so nothing was written. Try again.");
+        return after;
+      });
+    }
+  }
+
+  private async process(path: string, change: (text: string) => string): Promise<void> {
     // Obsidian may swallow or wrap what the callback throws, so carry it out by hand.
     let failure: unknown;
     await this.files.process(path, (text) => {
@@ -88,12 +158,28 @@ export class Writer {
   }
 }
 
-function intentPath(intent: Intent): string {
-  if ("path" in intent) return intent.path;
-  return intent.type === "addSubtask" ? intent.parent.path : intent.task.path;
+function toStep({ path, before, after }: FileChange): UndoStep {
+  return before === null || after === null ? { path, before, after } : diff(path, before, after);
 }
 
-function diff(path: string, before: string, after: string): UndoStep {
+function revertAll(steps: UndoStep[], read: (path: string) => string): FileChange[] {
+  const now = new Map<string, string | null>();
+  const original = new Map<string, string | null>();
+  for (const step of [...steps].reverse()) {
+    if (!now.has(step.path)) {
+      const text = !isLineStep(step) && step.after === null ? null : read(step.path);
+      original.set(step.path, text);
+      now.set(step.path, text);
+    }
+    const text = now.get(step.path) ?? null;
+    if (isLineStep(step)) now.set(step.path, revert(text ?? "", step));
+    else if (text === step.after) now.set(step.path, step.before);
+    else throw new EditError("The note has changed since that edit, so it can't be undone.");
+  }
+  return [...now].map(([path, after]) => ({ path, before: original.get(path) ?? null, after }));
+}
+
+function diff(path: string, before: string, after: string): LineStep {
   const [a, b] = [before.split("\n"), after.split("\n")];
   const shortest = Math.min(a.length, b.length);
   let start = 0;
@@ -106,7 +192,7 @@ function diff(path: string, before: string, after: string): UndoStep {
   };
 }
 
-function revert(text: string, step: UndoStep): string {
+function revert(text: string, step: LineStep): string {
   const lines = text.split("\n");
   const matches = (at: number) => step.after.every((line, i) => lines[at + i] === line);
   const surrounded = (at: number) => lines[at - 1] === step.above && lines[at + step.after.length] === step.below;

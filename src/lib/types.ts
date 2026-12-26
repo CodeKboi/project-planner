@@ -253,6 +253,8 @@ export type Intent =
   | { type: "promote"; task: TaskRef; newPath: string; projectId: string; parentId: string }
   /** Brings the tasks of the linked sub-project note back under the line and removes the note. */
   | { type: "mergeBack"; task: TaskRef; subPath: string }
+  /** Points a sub-project note at another parent, after a move or a changed project ID. */
+  | { type: "setParentProject"; path: string; id: string }
   /** Boxes were changed by hand in one note: stamp their dates and bring their parents in line. */
   | { type: "reconcile"; path: string; tasks: TaskRef[]; completeChildren?: boolean };
 

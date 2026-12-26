@@ -60,3 +60,33 @@ describe("tickedTasks", () => {
     expect(ticked("- [ ] a\n- [ ] b", "- [ ] a\n- [x] other")).toEqual([]);
   });
 });
+
+describe("sub-projects", () => {
+  const create = () => new ProjectIndex(() => DEFAULT_SYNTAX.statusChars, (link) => `${link}.md`);
+  const rollup = (index: ProjectIndex, path: string, line: number) => index.getProject(path)?.tree.byLine.get(line)?.rollup;
+
+  it("shows a sub-project in its parent, whichever is read first, through several levels", () => {
+    const index = create();
+    index.update("Top.md", "project:: top\n- [ ] Mid part [[Mid]]");
+    index.update("Low.md", "project:: low\nparent_project:: mid\n- [x] a\n- [ ] b 🛫 2026-03-01 📅 2026-03-04\n- [-] c");
+    index.update("Mid.md", "project:: mid\nparent_project:: top\n- [ ] Low part [[Low]]\n- [x] d");
+    expect(rollup(index, "Mid.md", 2)).toMatchObject({ progress: 50, childDone: 1, childTotal: 2, start: "2026-03-01", end: "2026-03-04" });
+    expect(rollup(index, "Top.md", 1)).toMatchObject({ progress: 75, childDone: 1, childTotal: 2, start: "2026-03-01" });
+    const seen: string[] = [];
+    index.subscribe((path) => seen.push(path));
+    index.update("Low.md", "project:: low\nparent_project:: mid\n- [x] a");
+    expect(seen).toEqual(["Low.md", "Mid.md", "Top.md"]);
+    expect(rollup(index, "Top.md", 1)?.progress).toBe(100);
+    expect(index.parentTask("Low.md")).toMatchObject({ path: "Mid.md", node: { task: { line: 2 } } });
+  });
+
+  it("ignores links to notes that don't name the project as their parent, and survives loops", () => {
+    const index = create();
+    index.update("A.md", "project:: a\nparent_project:: b\n- [ ] x [[B]]");
+    index.update("B.md", "project:: b\nparent_project:: a\n- [ ] y [[A]]\n- [ ] z [[C]]");
+    index.update("C.md", "project:: c\n- [x] w");
+    expect(index.getProject("B.md")?.subProjects).toEqual(new Map([[2, "A.md"]]));
+    index.remove("A.md");
+    expect(index.getProject("B.md")?.subProjects.size).toBe(0);
+  });
+});

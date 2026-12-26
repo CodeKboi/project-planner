@@ -27,6 +27,23 @@ function ask<T>(app: App, title: string, cancelled: T, build: (modal: Modal, fin
   });
 }
 
+/** A yes-or-no question, with a list of what it is about. */
+export function confirm(app: App, options: { title: string; text: string; items?: string[]; confirmText: string }): Promise<boolean> {
+  return ask<boolean>(app, options.title, false, (modal, finish) => {
+    modal.contentEl.createEl("p", { text: options.text });
+    const { items = [] } = options;
+    if (items.length) {
+      const list = modal.contentEl.createEl("ul");
+      for (const item of items.slice(0, 10)) list.createEl("li", { text: item });
+      if (items.length > 10) list.createEl("li", { text: `and ${items.length - 10} more` });
+    }
+    new Setting(modal.contentEl)
+      .addButton((b) => b.setButtonText("Cancel").onClick(() => finish(false)))
+      .addButton((b) => b.setButtonText(options.confirmText).setCta().onClick(() => finish(true)));
+    modal.open();
+  });
+}
+
 /** Asked when a task with open subtasks is completed. */
 export function confirmChildren(app: App, count: number): Promise<"all" | "only" | "cancel"> {
   const them = count === 1 ? "it" : "them";
