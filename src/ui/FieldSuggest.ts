@@ -19,7 +19,8 @@ const CHECKBOX = /^\s*(?:[-*+]|\d+[.)])\s+\[.{1,2}\]\s/;
 
 /** Offers fields and their values while a task line is typed. */
 export class FieldSuggest extends EditorSuggest<Suggestion> {
-  private suggestions: Suggestion[] = [];
+  /** Not `suggestions`: Obsidian keeps its own list under that name, which the types do not show. */
+  private offered: Suggestion[] = [];
   /** The line Esc was pressed on. */
   private dismissed: { path: string; line: number } | null = null;
   /** A line as a pick left it. Stays closed until more is typed, so Enter starts a new line. */
@@ -43,8 +44,8 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
     if (line === this.finished) return null;
     this.finished = null;
 
-    this.suggestions = this.compute(cursor, editor);
-    const [first] = this.suggestions;
+    this.offered = this.compute(cursor, editor);
+    const [first] = this.offered;
     if (!first) return null;
     return { start: { line: cursor.line, ch: first.from }, end: cursor, query: line.slice(first.from, cursor.ch) };
   }
@@ -52,7 +53,7 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
   /** Runs right after `onTrigger`, and only when the pop-up is really about to show. */
   getSuggestions(): Suggestion[] {
     this.showTasksNotice();
-    return this.suggestions;
+    return this.offered;
   }
 
   renderSuggestion({ label, detail }: Suggestion, el: HTMLElement): void {
