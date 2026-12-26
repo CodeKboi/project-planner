@@ -107,7 +107,7 @@ export class SettingsTab extends PluginSettingTab {
         items: [
           {
             name: t("Default field style"),
-            desc: t("Used on lines without any fields. Other lines keep the style they already have."),
+            desc: t("How new fields are written. With Dataview, lines that use emoji keep doing so. Fields that are already there don’t change."),
             control: {
               type: "dropdown",
               key: "defaultStyle",

@@ -42,7 +42,7 @@ export interface Bar {
 }
 
 export interface GanttWarning {
-  kind: "overdue" | "late" | "stalled" | "before-blocker" | "dates-reversed";
+  kind: "unreadable" | "overdue" | "late" | "stalled" | "before-blocker" | "dates-reversed";
   message: string;
 }
 

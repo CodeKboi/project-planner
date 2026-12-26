@@ -1,3 +1,4 @@
+import { unreadable } from "./parser";
 import { daysBetween, isWorkingDay, shiftDate } from "./dates";
 import type { Bar, GanttChart, GanttEngine, GanttLink, GanttOptions, GanttRow, GanttWarning, GroupRow, Suggested } from "./ganttTypes";
 import { t } from "./i18n";
@@ -245,8 +246,9 @@ function overlap({ bars, knownEnds }: Plan, node: TaskNode, blocker: TaskNode): 
 
 function warningsOf(plan: Plan, node: TaskNode, options: GanttOptions): GanttWarning[] {
   const { today, stalledAfter } = options;
-  const { fields } = node.task.parsed;
-  const warnings: GanttWarning[] = [];
+  const { fields, invalid } = node.task.parsed;
+  const texts = invalid.map((key) => unreadable(node.task.parsed, key) || key);
+  const warnings: GanttWarning[] = texts.length ? [{ kind: "unreadable", message: t("The note says “{text}”, which can’t be read.", { text: texts.join(", ") }) }] : [];
   const to = fields.end ?? fields.due;
   if (fields.start !== undefined && to !== undefined && fields.start > to) {
     const dates = { start: fields.start, end: to };
