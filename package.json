@@ -10,6 +10,7 @@
     "check": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json --threshold error",
     "build": "npm run check && node esbuild.config.mjs production",
     "test": "vitest run",
+    "messages": "node scripts/messages.mjs",
     "lint": "eslint ."
   },
   "devDependencies": {

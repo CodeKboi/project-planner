@@ -26,6 +26,7 @@ const context = await esbuild.context({
     "@lezer/lr",
     ...builtinModules,
   ],
+  define: { "process.env.MARK_TEXTS": JSON.stringify(process.env.MARK_TEXTS ?? "") },
   format: "cjs",
   target: "es2020",
   logLevel: "info",

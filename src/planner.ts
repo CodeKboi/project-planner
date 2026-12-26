@@ -1,4 +1,5 @@
 import { type App, type CachedMetadata, debounce, MarkdownView, moment, normalizePath, Notice, type Plugin, TFile } from "obsidian";
+import { plural, t } from "./lib/i18n";
 import { parseLine } from "./lib/parser";
 import { subtree } from "./lib/tree";
 import { changedOn, trackActivity } from "./store/activity";
@@ -87,20 +88,23 @@ export class Planner implements PlannerApi {
   }
 
   private describeShift({ count, days }: Shift): string {
-    const unit = `${this.settings().gantt.workingDays ? "working " : ""}${Math.abs(days) === 1 ? "day" : "days"}`;
-    return `Moved ${count} dependent ${count === 1 ? "task" : "tasks"} by ${days > 0 ? "+" : "−"}${Math.abs(days)} ${unit}.`;
+    const [size, sign] = [Math.abs(days), days > 0 ? "+" : "−"];
+    const amount = this.settings().gantt.workingDays
+      ? plural(size, "{sign}{n} working day", "{sign}{n} working days", { sign })
+      : plural(size, "{sign}{n} day", "{sign}{n} days", { sign });
+    return plural(count, "Moved {n} dependent task by {amount}.", "Moved {n} dependent tasks by {amount}.", { amount });
   }
 
   private reportShift(shift: Shift): void {
     const content = createFragment((el) => {
       el.createSpan({ text: `${this.describeShift(shift)} ` });
-      const button = el.createEl("button", { text: "Undo" });
+      const button = el.createEl("button", { text: t("Undo") });
       const edit = this.edits;
       button.addEventListener("click", () => {
         notice.hide();
         // The button is about this edit, not about whatever came after it.
         if (this.edits === edit) void this.undo();
-        else new Notice("There were other edits since. Use Undo in a view to go back step by step.");
+        else new Notice(t("There were other edits since. Use Undo in a view to go back step by step."));
       });
     });
     const notice = new Notice(content, 8000);
@@ -132,7 +136,7 @@ export class Planner implements PlannerApi {
     },
     shifted: (path: string, shift: Shift): void => {
       this.shiftedInEditor.add(path);
-      new Notice(`${this.describeShift(shift)} Undo in the editor takes it back.`);
+      new Notice(`${this.describeShift(shift)} ${t("Undo in the editor takes it back.")}`);
     },
   };
 
@@ -264,10 +268,10 @@ export class Planner implements PlannerApi {
     const children = this.store.childrenOf(oldId);
     if (!children.length || this.store.ids().has(oldId)) return;
     const agreed = await confirm(this.app, {
-      title: "Update sub-projects?",
-      text: `The project ID changed from "${oldId}" to "${id}". These sub-projects still point to the old one:`,
+      title: t("Update sub-projects?"),
+      text: t("The project ID changed from \"{old}\" to \"{id}\". These sub-projects still point to the old one:", { old: oldId, id }),
       items: children,
-      confirmText: "Update them",
+      confirmText: t("Update them"),
     });
     if (!agreed) return;
     await this.enqueue(async () => {
@@ -341,7 +345,7 @@ export class Planner implements PlannerApi {
     if (key === this.knownConflicts) return;
     this.knownConflicts = key;
     for (const [id, paths] of conflicts) {
-      new Notice(`The project ID "${id}" is used by ${paths.join(" and ")}. Neither is available until one of them changes.`, 10_000);
+      new Notice(t("The project ID \"{id}\" is used by {notes}. Neither is available until one of them changes.", { id, notes: paths.join(", ") }), 10_000);
     }
   }
 

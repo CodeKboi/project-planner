@@ -36,6 +36,12 @@ export interface PlannerSettings {
     /** Days without a change after which a task in progress counts as stalled. */
     stalledAfter: number;
   };
+  companion: {
+    /** Empty for the folder of the project note. */
+    folder: string;
+    /** Path of a note to copy. It can hold {{title}}, {{project}} and {{date}}. */
+    template: string;
+  };
   /** Per project note: when each task in progress last changed, by a hash of its line. */
   activity: Record<string, Record<string, IsoDate>>;
   presets: { name: string; filter: BoardFilter }[];
@@ -54,6 +60,7 @@ export const DEFAULT_SETTINGS: PlannerSettings = {
   board: { groupBy: "status", allLevels: false, weekStart: 1, cardFields: [...CARD_FIELDS] },
   graph: { direction: "LR", showDone: true },
   gantt: { workingDays: false, zoom: "week", stalledAfter: 7 },
+  companion: { folder: "", template: "" },
   activity: {},
   presets: [],
   debug: false,

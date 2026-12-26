@@ -42,6 +42,12 @@ export function applyAcross(intent: Intent, read: (path: string) => string, cont
       const { source, created } = promote(intent, read(intent.task.path), context);
       return [{ path: intent.newPath, before: null, after: created }, change(intent.task.path, source)];
     }
+    case "addCompanion": {
+      const note = new NoteEdit(read(intent.task.path), context);
+      const task = note.find(intent.task);
+      note.update(task.line, (raw) => setTitle(raw, `${task.parsed.title} [[${baseName(intent.newPath)}]]`.trim()));
+      return [{ path: intent.newPath, before: null, after: intent.content }, change(intent.task.path, note.text())];
+    }
     case "mergeBack":
       return [change(intent.task.path, mergeBack(intent, read, context)), change(intent.subPath, null)];
     case "moveTask": {
@@ -170,7 +176,7 @@ function promote(intent: Extract<Intent, { type: "promote" }>, text: string, con
   const left = task.endLine - task.line - node.children.filter((c) => c.task.nestedUnder === task.line).reduce((sum, c) => sum + c.task.endLine - c.task.line + 1, 0);
   const about = note.lines.slice(task.line + 1, task.line + 1 + left).map((line) => line.trim());
   if (left > 0) note.removeLines(task.line + 1, task.line + left);
-  note.update(task.line, (raw) => setTitle(raw, `${task.parsed.title} [[${baseName(intent.newPath)}]]`));
+  note.update(task.line, (raw) => setTitle(raw, `${task.parsed.title} [[${baseName(intent.newPath)}]]`.trim()));
 
   const parts = [`project:: ${intent.projectId}\nparent_project:: ${intent.parentId}`, about.join("\n").trim(), lines.join("\n")];
   return { source: note.text(), created: `${parts.filter(Boolean).join("\n\n")}\n` };

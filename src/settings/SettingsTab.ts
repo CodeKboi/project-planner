@@ -1,5 +1,6 @@
 import { type App, normalizePath, type Plugin, PluginSettingTab, type Setting, type SettingDefinitionItem } from "obsidian";
 import { CARD_FIELDS, type CardField, type GroupBy } from "../lib/boardTypes";
+import { t } from "../lib/i18n";
 import type { Status, SyntaxOptions } from "../lib/types";
 import { labelled } from "../ui/prompts";
 import type { PlannerSettings } from "./settings";
@@ -11,38 +12,40 @@ type GraphKey = keyof PlannerSettings["graph"];
 type GanttKey = keyof PlannerSettings["gantt"];
 type SubtaskKey = keyof PlannerSettings["subtasks"];
 type Key =
-  | Exclude<keyof PlannerSettings, "syntax" | "tasksNoticeShown" | "board" | "graph" | "gantt" | "activity" | "subtasks" | "presets">
+  | Exclude<keyof PlannerSettings, "syntax" | "tasksNoticeShown" | "board" | "graph" | "gantt" | "activity" | "companion" | "subtasks" | "presets">
   | SyntaxKey
   | BoardKey
   | GraphKey
   | GanttKey
   | SubtaskKey
+  | "companionFolder"
+  | "companionTemplate"
   | `card-${CardField}`;
 
 const GROUP_NAMES: Record<GroupBy, string> = {
-  status: "Status",
-  due: "Due date",
-  project: "Project",
-  section: "Section",
-  priority: "Priority",
-  person: "Person",
-  tag: "Tag",
+  status: t("Status"),
+  due: t("Due date"),
+  project: t("Project"),
+  section: t("Section"),
+  priority: t("Priority"),
+  person: t("Person"),
+  tag: t("Tag"),
 };
 const CARD_FIELD_NAMES: Record<CardField, string> = {
-  project: "Project",
-  due: "Due date",
-  progress: "Progress",
-  priority: "Priority",
-  people: "People",
-  subtasks: "Subtask count",
-  blocked: "Blocked badge",
+  project: t("Project"),
+  due: t("Due date"),
+  progress: t("Progress"),
+  priority: t("Priority"),
+  people: t("People"),
+  subtasks: t("Subtask count"),
+  blocked: t("Blocked badge"),
 };
 
 const STATUS_NAMES: Record<Status, string> = {
-  todo: "To do",
-  "in-progress": "In progress",
-  done: "Done",
-  cancelled: "Cancelled",
+  todo: t("To do"),
+  "in-progress": t("In progress"),
+  done: t("Done"),
+  cancelled: t("Cancelled"),
 };
 const STATUSES = Object.keys(STATUS_NAMES) as Status[];
 
@@ -51,11 +54,14 @@ export function statusCharErrors(chars: StatusChars): Partial<Record<Status, str
   const errors: Partial<Record<Status, string>> = {};
   for (const status of STATUSES) {
     const twin = STATUSES.find((other) => other !== status && chars[other] === chars[status]);
-    if (chars[status].length !== 1) errors[status] = "Use exactly one character. A space counts as one.";
-    else if (twin) errors[status] = `Already used for “${STATUS_NAMES[twin]}”.`;
+    if (chars[status].length !== 1) errors[status] = t("Use exactly one character. A space counts as one.");
+    else if (twin) errors[status] = t("Already used for “{status}”.", { status: STATUS_NAMES[twin] });
   }
   return errors;
 }
+
+/** `normalizePath` turns an empty path into "/". */
+const cleanPath = (value: unknown): string => (typeof value === "string" && value.trim() ? normalizePath(value.trim()) : "");
 
 export class SettingsTab extends PluginSettingTab {
   private readonly statusRows = new Map<Status, Setting>();
@@ -76,16 +82,16 @@ export class SettingsTab extends PluginSettingTab {
     return [
       {
         type: "group",
-        heading: "New projects",
+        heading: t("New projects"),
         items: [
           {
-            name: "Folder for new projects",
-            desc: "Leave empty to use the vault’s top folder.",
+            name: t("Folder for new projects"),
+            desc: t("Leave empty to use the vault’s top folder."),
             control: { type: "folder", key: "newProjectFolder", placeholder: "Projects" },
           },
           {
-            name: "Template for new projects",
-            desc: "The content of this note is added below the project field.",
+            name: t("Template for new projects"),
+            desc: t("The content of this note is added below the project field."),
             control: {
               type: "file",
               key: "newProjectTemplate",
@@ -97,169 +103,190 @@ export class SettingsTab extends PluginSettingTab {
       },
       {
         type: "group",
-        heading: "Task syntax",
+        heading: t("Task syntax"),
         items: [
           {
-            name: "Default field style",
-            desc: "Used on lines without any fields. Other lines keep the style they already have.",
+            name: t("Default field style"),
+            desc: t("Used on lines without any fields. Other lines keep the style they already have."),
             control: {
               type: "dropdown",
               key: "defaultStyle",
-              options: { emoji: "Emoji (📅 2026-03-06)", dataview: "Dataview ([due:: 2026-03-06])" },
+              options: { emoji: t("Emoji (📅 2026-03-06)"), dataview: t("Dataview ([due:: 2026-03-06])") },
             },
           },
           {
-            name: "Emoji dependency format",
-            desc: "How several dependencies are written on a line that uses emoji.",
+            name: t("Emoji dependency format"),
+            desc: t("How several dependencies are written on a line that uses emoji."),
             control: {
               type: "dropdown",
               key: "dependencyFormat",
               options: {
-                comma: "One list (⛔ frame,cut)",
-                repeat: "One emoji each (⛔ frame ⛔ cut)",
-                dataview: "Dataview field ([dependsOn:: frame, cut])",
+                comma: t("One list (⛔ frame,cut)"),
+                repeat: t("One emoji each (⛔ frame ⛔ cut)"),
+                dataview: t("Dataview field ([dependsOn:: frame, cut])"),
               },
             },
           },
           {
-            name: "Add done and cancelled dates",
-            desc: "Writes today’s date on a task when you complete or cancel it.",
+            name: t("Add done and cancelled dates"),
+            desc: t("Writes today’s date on a task when you complete or cancel it."),
             control: { type: "toggle", key: "stampDates" },
           },
         ],
       },
       {
         type: "group",
-        heading: "Status characters",
+        heading: t("Status characters"),
         items: STATUSES.map((status) => ({
           name: STATUS_NAMES[status],
-          desc: status === "todo" ? "The character between the brackets of the checkbox. Usually a space." : undefined,
+          desc: status === "todo" ? t("The character between the brackets of the checkbox. Usually a space.") : undefined,
           aliases: ["status", "checkbox"],
           render: (setting: Setting) => this.renderStatus(setting, status),
         })),
       },
       {
         type: "group",
-        heading: "Autocomplete",
+        heading: t("Autocomplete"),
         items: [
           {
-            name: "Suggest fields while typing",
+            name: t("Suggest fields while typing"),
             control: {
               type: "dropdown",
               key: "autocomplete",
-              options: { auto: "Automatically", trigger: "Only after typing @", off: "Off" },
+              options: { auto: t("Automatically"), trigger: t("Only after typing @"), off: t("Off") },
             },
           },
           {
-            name: "Minimum text length",
-            desc: "How many characters a task needs before suggestions open.",
+            name: t("Minimum text length"),
+            desc: t("How many characters a task needs before suggestions open."),
             control: {
               type: "number",
               key: "autocompleteMinChars",
               min: 0,
               step: 1,
-              validate: (value) => (Number.isInteger(value) && value >= 0 ? undefined : "Enter a whole number, 0 or higher."),
+              validate: (value) => (Number.isInteger(value) && value >= 0 ? undefined : t("Enter a whole number, 0 or higher.")),
             },
           },
         ],
       },
       {
         type: "group",
-        heading: "Subtasks",
+        heading: t("Subtasks"),
         items: [
           {
-            name: "Write roll-ups to the note",
-            desc: "Keeps the progress and dates of parent tasks up to date in the note. This replaces dates you set on a parent yourself.",
+            name: t("Write roll-ups to the note"),
+            desc: t("Keeps the progress and dates of parent tasks up to date in the note. This replaces dates you set on a parent yourself."),
             control: { type: "toggle", key: "writeRollups" },
           },
           {
-            name: "Visible levels",
-            desc: "How many levels of subtasks views show before they collapse.",
+            name: t("Visible levels"),
+            desc: t("How many levels of subtasks views show before they collapse."),
             control: {
               type: "number",
               key: "visibleDepth",
               min: 1,
               step: 1,
-              validate: (value) => (Number.isInteger(value) && value >= 1 ? undefined : "Enter a whole number, 1 or higher."),
+              validate: (value) => (Number.isInteger(value) && value >= 1 ? undefined : t("Enter a whole number, 1 or higher.")),
             },
           },
         ],
       },
       {
         type: "group",
-        heading: "Board",
+        heading: t("Board"),
         items: [
           {
-            name: "Default grouping",
-            desc: "Used when you open a new board.",
+            name: t("Default grouping"),
+            desc: t("Used when you open a new board."),
             control: { type: "dropdown", key: "groupBy", options: GROUP_NAMES },
           },
           {
-            name: "Show subtasks as separate cards",
-            desc: "Otherwise they are a checklist on their parent’s card.",
+            name: t("Show subtasks as separate cards"),
+            desc: t("Otherwise they are a checklist on their parent’s card."),
             control: { type: "toggle", key: "allLevels" },
           },
           {
-            name: "Week starts on",
-            desc: "Decides which due dates count as this week and next week.",
-            control: { type: "dropdown", key: "weekStart", options: { "1": "Monday", "0": "Sunday" } },
+            name: t("Week starts on"),
+            desc: t("Decides which due dates count as this week and next week."),
+            control: { type: "dropdown", key: "weekStart", options: { "1": t("Monday"), "0": t("Sunday") } },
           },
           ...CARD_FIELDS.map((field) => ({
-            name: `Show on cards: ${CARD_FIELD_NAMES[field].toLowerCase()}`,
+            name: t("Show on cards: {field}", { field: CARD_FIELD_NAMES[field].toLowerCase() }),
             control: { type: "toggle" as const, key: `card-${field}` as const },
           })),
         ],
       },
       {
         type: "group",
-        heading: "Graph",
+        heading: t("Graph"),
         items: [
           {
-            name: "Direction",
-            desc: "Which way the arrows run, from a task to the ones that wait on it.",
-            control: { type: "dropdown", key: "direction", options: { LR: "Left to right", TB: "Top to bottom" } },
+            name: t("Direction"),
+            desc: t("Which way the arrows run, from a task to the ones that wait on it."),
+            control: { type: "dropdown", key: "direction", options: { LR: t("Left to right"), TB: t("Top to bottom") } },
           },
           {
-            name: "Show done tasks",
-            desc: "Used when you open a new graph.",
+            name: t("Show done tasks"),
+            desc: t("Used when you open a new graph."),
             control: { type: "toggle", key: "showDone" },
           },
         ],
       },
       {
         type: "group",
-        heading: "Gantt",
+        heading: t("Gantt"),
         items: [
           {
-            name: "Only count working days",
-            desc: "Skips Saturdays and Sundays when tasks shift and when dates are suggested.",
+            name: t("Only count working days"),
+            desc: t("Skips Saturdays and Sundays when tasks shift and when dates are suggested."),
             control: { type: "toggle", key: "workingDays" },
           },
           {
-            name: "Default zoom",
-            desc: "Used when you open a new Gantt chart.",
-            control: { type: "dropdown", key: "zoom", options: { day: "Day", week: "Week", month: "Month", quarter: "Quarter" } },
+            name: t("Default zoom"),
+            desc: t("Used when you open a new Gantt chart."),
+            control: { type: "dropdown", key: "zoom", options: { day: t("Day"), week: t("Week"), month: t("Month"), quarter: t("Quarter") } },
           },
           {
-            name: "Stalled after",
-            desc: "Days without a change after which a task in progress gets a warning.",
+            name: t("Stalled after"),
+            desc: t("Days without a change after which a task in progress gets a warning."),
             control: {
               type: "number",
               key: "stalledAfter",
               min: 1,
               step: 1,
-              validate: (value) => (Number.isInteger(value) && value >= 1 ? undefined : "Enter a whole number, 1 or higher."),
+              validate: (value) => (Number.isInteger(value) && value >= 1 ? undefined : t("Enter a whole number, 1 or higher.")),
             },
           },
         ],
       },
       {
         type: "group",
-        heading: "Advanced",
+        heading: t("Companion notes"),
         items: [
           {
-            name: "Debug logging",
-            desc: "Writes details about indexing and edits to the developer console.",
+            name: t("Folder for companion notes"),
+            desc: t("Leave empty to keep them next to the project note."),
+            control: { type: "folder", key: "companionFolder", placeholder: t("Projects/Notes") },
+          },
+          {
+            name: t("Template for companion notes"),
+            desc: t("{placeholders} are filled in.", { placeholders: "{{title}}, {{project}}, {{date}}" }),
+            control: {
+              type: "file",
+              key: "companionTemplate",
+              placeholder: t("Templates/Task.md"),
+              filter: (file) => file.extension === "md",
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("Advanced"),
+        items: [
+          {
+            name: t("Debug logging"),
+            desc: t("Writes details about indexing and edits to the developer console."),
             control: { type: "toggle", key: "debug" },
           },
         ],
@@ -271,6 +298,8 @@ export class SettingsTab extends PluginSettingTab {
     const settings = this.getSettings();
     const { board } = settings;
     if (key === "weekStart") return String(board.weekStart);
+    if (key === "companionFolder") return settings.companion.folder;
+    if (key === "companionTemplate") return settings.companion.template;
     if (key.startsWith("card-")) return board.cardFields.includes(key.slice(5) as CardField);
     return ({ ...settings, ...settings.syntax, ...settings.subtasks, ...board, ...settings.graph, ...settings.gantt } as Record<string, unknown>)[key];
   }
@@ -281,6 +310,8 @@ export class SettingsTab extends PluginSettingTab {
     else if (key in settings.subtasks) settings.subtasks = { ...settings.subtasks, [key]: value };
     else if (key in settings.graph) settings.graph = { ...settings.graph, [key]: value };
     else if (key in settings.gantt) settings.gantt = { ...settings.gantt, [key]: value };
+    else if (key === "companionFolder") settings.companion = { ...settings.companion, folder: cleanPath(value) };
+    else if (key === "companionTemplate") settings.companion = { ...settings.companion, template: cleanPath(value) };
     else if (key === "weekStart") settings.board = { ...settings.board, weekStart: value === "0" ? 0 : 1 };
     else if (key.startsWith("card-")) {
       const field = key.slice(5) as CardField;
@@ -289,9 +320,7 @@ export class SettingsTab extends PluginSettingTab {
     } else if (key in settings.board) settings.board = { ...settings.board, [key]: value };
     else {
       const isPath = key === "newProjectFolder" || key === "newProjectTemplate";
-      // normalizePath turns an empty path into "/".
-      const clean = isPath && typeof value === "string" ? (value.trim() && normalizePath(value.trim())) : value;
-      Object.assign(settings, { [key]: clean });
+      Object.assign(settings, { [key]: isPath ? cleanPath(value) : value });
     }
     await this.save();
   }

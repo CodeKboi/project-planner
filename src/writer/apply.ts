@@ -19,7 +19,7 @@ export interface WriteContext {
 export class EditError extends Error {}
 
 /** Intents that touch one note only. The others are in transfer.ts. */
-export type LocalIntent = Exclude<Intent, { type: "promote" | "mergeBack" }>;
+export type LocalIntent = Exclude<Intent, { type: "promote" | "mergeBack" | "addCompanion" }>;
 
 /** A note's new text, and what moved along with the edit. */
 export interface Applied {

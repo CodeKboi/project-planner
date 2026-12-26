@@ -3,6 +3,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { buildGraph } from "../../lib/graph";
   import type { TaskGraph } from "../../lib/graphTypes";
+  import { plural, t } from "../../lib/i18n";
   import { isBlocked } from "../../lib/tree";
   import type { Project, TaskNode } from "../../lib/types";
   import { todayIso } from "../../planner";
@@ -330,7 +331,6 @@
       return result.catch(() => false);
     },
   };
-  const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
   /** Read out when the selection moves. */
   const spoken = $derived.by(() => {
     if (!chosen || selected === null) return "";
@@ -340,9 +340,10 @@
       plainTitle(chosen.task.parsed.title),
       shown?.inProgress ? "In progress" : STATES.find(([state]) => state === ui.stateOf(chosen))?.[1],
       shown?.overdue && "Overdue",
-      shown?.expandable && `${rollup.childDone} of ${plural(rollup.childTotal, "subtask")} done, ${shown.expanded ? "expanded" : "collapsed"}`,
-      blockers.length > 0 && `Waits on ${plural(blockers.length, "task")}`,
-      dependents.length > 0 && `${plural(dependents.length, "task")} ${dependents.length === 1 ? "waits" : "wait"} on it`,
+      shown?.expandable && plural(rollup.childTotal, "{done} of {n} subtask done", "{done} of {n} subtasks done", { done: rollup.childDone }),
+      shown?.expandable && (shown.expanded ? t("Expanded") : t("Collapsed")),
+      blockers.length > 0 && plural(blockers.length, "Waits on {n} task", "Waits on {n} tasks"),
+      dependents.length > 0 && plural(dependents.length, "{n} task waits on it", "{n} tasks wait on it"),
     ]
       .filter(Boolean)
       .join(". ");

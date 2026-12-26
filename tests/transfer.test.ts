@@ -204,3 +204,15 @@ describe("undo of joined edits and roll-ups", () => {
       .toEqual({ [A]: "- [ ] a 📊 50 🛫 2026-03-01 🔚 2026-03-08\n\t- [x] b 🛫 2026-03-01 🔚 2026-03-04 ✅ 2026-03-10\n\t- [ ] c 📅 2026-03-08" });
   });
 });
+
+describe("companion notes", () => {
+  const add = (title: string) => (): Intent => ({ type: "addCompanion", task: ref(title), newPath: "Notes/Frame.md", content: "About it\n" });
+
+  it("creates the note and links it after the text, before the fields and the block ID", async () => {
+    const after = await run({ [A]: "- [ ] Frame #wood 📅 2026-03-12 ^x1\n\t- [ ] Cut\n" }, add("Frame #wood"));
+    expect(after).toEqual({ [A]: "- [ ] Frame #wood [[Frame]] 📅 2026-03-12 ^x1\n\t- [ ] Cut\n", "Notes/Frame.md": "About it\n" });
+  });
+  it("won't replace an existing note", async () => {
+    await refused({ [A]: "- [ ] Frame\n", "Notes/Frame.md": "mine" }, add("Frame"));
+  });
+});

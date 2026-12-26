@@ -1,5 +1,6 @@
 import { type App, type Editor, normalizePath, Notice, type Plugin } from "obsidian";
 import { type Actions, noteNameError } from "./actions";
+import { t } from "./lib/i18n";
 import { makeProjectId } from "./lib/ids";
 import { parseLine } from "./lib/parser";
 import type { DateField, Status, TaskRef } from "./lib/types";
@@ -13,10 +14,10 @@ import { GANTT_VIEW, GanttView } from "./views/gantt/GanttView";
 import { GRAPH_VIEW, GraphView } from "./views/graph/GraphView";
 
 const STATUS_LABELS: { label: string; value: Status }[] = [
-  { label: "To do", value: "todo" },
-  { label: "In progress", value: "in-progress" },
-  { label: "Done", value: "done" },
-  { label: "Cancelled", value: "cancelled" },
+  { label: t("To do"), value: "todo" },
+  { label: t("In progress"), value: "in-progress" },
+  { label: t("Done"), value: "done" },
+  { label: t("Cancelled"), value: "cancelled" },
 ];
 
 export function registerCommands(plugin: Plugin, actions: Actions, settings: () => PlannerSettings): void {
@@ -37,73 +38,103 @@ export function registerCommands(plugin: Plugin, actions: Actions, settings: () 
       },
     });
 
-  plugin.addCommand({ id: "new-project", name: "New project", callback: () => void newProject(app, planner, settings()) });
+  plugin.addCommand({ id: "new-project", name: t("New project"), callback: () => void newProject(app, planner, settings()) });
   plugin.addCommand({
     id: "add-task",
-    name: "Add task to project",
+    name: t("Add task to project"),
     callback: () => {
-      if (!planner.store.projects().length) new Notice("There are no projects yet. Create one with the New project command.");
+      if (!planner.store.projects().length) new Notice(t("There are no projects yet. Create one with the New project command."));
       else new QuickAddModal(app, planner, app.workspace.getActiveFile()?.path).open();
     },
   });
-  plugin.addCommand({ id: "undo", name: "Undo last planner edit", callback: () => void planner.undo() });
+  plugin.addCommand({ id: "undo", name: t("Undo last planner edit"), callback: () => void planner.undo() });
 
-  onTask("edit-task", "Edit task under cursor", async (task) => {
+  onTask("edit-task", t("Edit task under cursor"), async (task) => {
     await planner.refresh(task.path);
     new EditTaskModal(app, planner, task.path, task.line).open();
   });
-  onTask("add-subtask", "Add subtask", async (parent) => {
-    const text = await promptText(app, { title: "Add subtask", label: "Task", validate: (v) => (v.trim() ? null : "Enter some text") });
+  onTask("add-subtask", t("Add subtask"), async (parent) => {
+    const text = await promptText(app, { title: t("Add subtask"), label: t("Task"), validate: (v) => (v.trim() ? null : t("Enter some text")) });
     if (text !== null) await planner.dispatch({ type: "addSubtask", parent, task: { text } });
   });
-  onTask("indent-task", "Indent task", (task) => planner.dispatch({ type: "indent", task }));
-  onTask("outdent-task", "Outdent task", (task) => planner.dispatch({ type: "outdent", task }));
+  onTask("indent-task", t("Indent task"), (task) => planner.dispatch({ type: "indent", task }));
+  onTask("outdent-task", t("Outdent task"), (task) => planner.dispatch({ type: "outdent", task }));
 
-  onTask("promote", "Promote to sub-project", async ({ path, line }) => {
+  onTask("promote", t("Promote to sub-project"), async ({ path, line }) => {
     await planner.refresh(path);
     await actions.promote(path, line);
   });
-  onTask("merge-back", "Merge sub-project back", async ({ path, line }) => {
+  onTask("merge-back", t("Merge sub-project back"), async ({ path, line }) => {
     await planner.refresh(path);
     await actions.mergeBack(path, line);
   });
 
-  onTask("set-status", "Set status", async (task) => {
-    const status = await pickOption(app, STATUS_LABELS, "Choose a status");
+  onTask("set-status", t("Set status"), async (task) => {
+    const status = await pickOption(app, STATUS_LABELS, t("Choose a status"));
     if (!status) return;
     await planner.refresh(task.path);
     const node = planner.store.getProject(task.path)?.tree.byLine.get(task.line);
     if (node) await actions.setStatus(task.path, node, status);
   });
-  const dates: [DateField, string][] = [["due", "due date"], ["start", "start date"], ["end", "end date"]];
+  onTask("companion", t("Create or open companion note"), async ({ path, line }) => {
+    await planner.refresh(path);
+    const node = planner.store.getProject(path)?.tree.byLine.get(line);
+    if (node) await actions.companion(path, node);
+  });
+  plugin.addCommand({
+    id: "insert-graph",
+    name: t("Insert project graph"),
+    editorCallback: (editor, { file }) => void insertGraph(app, planner, editor, file?.path ?? ""),
+  });
+
+  const dates: [DateField, string][] = [["due", t("Set due date")], ["start", t("Set start date")], ["end", t("Set end date")]];
   for (const [field, label] of dates) {
-    onTask(`set-${field}`, `Set ${label}`, async (task) => {
-      const date = await promptDate(app, { title: `Set ${label}`, value: parseLine(task.raw)?.fields[field] });
+    onTask(`set-${field}`, label, async (task) => {
+      const date = await promptDate(app, { title: label, value: parseLine(task.raw)?.fields[field] });
       if (date !== undefined) await planner.dispatch({ type: "edit", task, fields: { [field]: date } });
     });
   }
-  onTask("reschedule-dependents", "Reschedule dependents", async (task) => {
+  onTask("reschedule-dependents", t("Reschedule dependents"), async (task) => {
     await planner.refresh(task.path);
     const node = planner.store.getProject(task.path)?.tree.byLine.get(task.line);
     const oldEnd = planner.oldEnd(task);
     if (!node || oldEnd === undefined || node.rollup.end === undefined) {
-      new Notice("This task's end date hasn't been changed by hand since Obsidian started, so there is nothing to apply.");
+      new Notice(t("This task's end date hasn't been changed by hand since Obsidian started, so there is nothing to apply."));
       return;
     }
     const result = await planner.rescheduleDependents(task.path, node, oldEnd);
-    if (result.ok && !result.shifted?.count) new Notice("No open, dated tasks wait on this one.");
+    if (result.ok && !result.shifted?.count) new Notice(t("No open, dated tasks wait on this one."));
   });
-  onTask("set-progress", "Set progress", async (task) => {
+  onTask("set-progress", t("Set progress"), async (task) => {
     const text = await promptText(app, {
-      title: "Set progress",
-      label: "Percent, or empty to remove it",
+      title: t("Set progress"),
+      label: t("Percent, or empty to remove it"),
       value: String(parseLine(task.raw)?.fields.progress ?? ""),
-      validate: (v) => (/^\s*(?:\d{1,2}|100)?\s*%?\s*$/.test(v) ? null : "Enter a number from 0 to 100"),
+      validate: (v) => (/^\s*(?:\d{1,2}|100)?\s*%?\s*$/.test(v) ? null : t("Enter a number from 0 to 100")),
     });
     if (text === null) return;
     const number = text.replace(/[%\s]/g, "");
     await planner.dispatch({ type: "edit", task, fields: { progress: number ? Number(number) : null } });
   });
+}
+
+/** Writes a code block that shows a project's graph: that of the note itself, or one to choose. */
+async function insertGraph(app: App, planner: Planner, editor: Editor, path: string): Promise<void> {
+  const projects = planner.store.projects();
+  if (!projects.length) {
+    new Notice(t("There are no projects yet. Create one with the New project command."));
+    return;
+  }
+  const own = planner.store.getProject(path);
+  const project = own ?? (await pickOption(app, projects.map((value) => ({ value, label: value.name })), t("Choose a project")));
+  if (!project) return;
+  const { line } = editor.getCursor("to");
+  const text = editor.getLine(line);
+  const block = `\`\`\`project-planner\n${project.meta.id}\n\`\`\`\n`;
+  // On a line of its own, so that it never splits a task or a sentence.
+  const start = text.trim() ? { line, ch: text.length } : { line, ch: 0 };
+  editor.replaceRange(`${text.trim() ? "\n\n" : ""}${block}`, start, { line, ch: text.length });
+  editor.setCursor({ line: line + (text.trim() ? 5 : 3), ch: 0 });
 }
 
 /** Opens a new board, on the current project if its note is active. */
@@ -137,11 +168,11 @@ async function newProject(app: App, planner: Planner, settings: PlannerSettings)
   const folder = settings.newProjectFolder.trim() ? normalizePath(settings.newProjectFolder.trim()) : "";
   const pathFor = (name: string) => normalizePath(`${folder}/${name.trim()}.md`);
   const name = await promptText(app, {
-    title: "New project",
-    label: "Name",
-    placeholder: "Garden shed",
+    title: t("New project"),
+    label: t("Name"),
+    placeholder: t("Garden shed"),
     validate: (value) => {
-      return noteNameError(value) ?? (app.vault.getAbstractFileByPath(pathFor(value)) ? "A note with this name already exists" : null);
+      return noteNameError(value) ?? (app.vault.getAbstractFileByPath(pathFor(value)) ? t("A note with this name already exists") : null);
     },
   });
   if (name === null) return;
@@ -149,7 +180,7 @@ async function newProject(app: App, planner: Planner, settings: PlannerSettings)
   try {
     const templatePath = settings.newProjectTemplate.trim();
     const template = templatePath ? app.vault.getFileByPath(normalizePath(templatePath)) : null;
-    if (templatePath && !template) new Notice(`The template ${templatePath} was not found.`);
+    if (templatePath && !template) new Notice(t("The template {path} was not found.", { path: templatePath }));
     const body = template ? await app.vault.read(template) : "";
     const path = pathFor(name);
     await planner.create(path, `project:: ${makeProjectId(name, planner.store.ids())}\n\n${body}`);
@@ -157,6 +188,6 @@ async function newProject(app: App, planner: Planner, settings: PlannerSettings)
     if (file) await app.workspace.getLeaf(false).openFile(file);
   } catch (error) {
     console.error("Project Planner: could not create the project", error);
-    new Notice("The project note could not be created.");
+    new Notice(t("The project note could not be created."));
   }
 }
