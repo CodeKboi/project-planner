@@ -278,3 +278,7 @@ Both `dev` and `build` write `main.js` in this folder. If the folder is in a vau
 
 4. The release workflow on GitHub checks, tests and builds the plugin, and makes a draft release with `main.js` and `manifest.json`. It stops if the tag isn't the version in `manifest.json`.
 5. Open the draft, write what changed, and publish it.
+
+## Licence
+
+[MIT](LICENSE). The plugin includes Cytoscape.js, dagre, Svelte and svelte-dnd-action, which have the MIT licence too.

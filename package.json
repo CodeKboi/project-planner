@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "description": "Obsidian Project Planner plugin",
+  "author": "CodeKboi",
+  "license": "MIT",
   "main": "main.js",
   "type": "module",
   "scripts": {
