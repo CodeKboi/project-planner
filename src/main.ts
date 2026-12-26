@@ -1,11 +1,12 @@
 import { Notice, Plugin } from "obsidian";
 import { Actions } from "./actions";
-import { openBoard, openGraph, registerCommands } from "./commands";
+import { openBoard, openGantt, openGraph, registerCommands } from "./commands";
 import { Planner } from "./planner";
 import { DEFAULT_SETTINGS, type PlannerSettings } from "./settings/settings";
 import { SettingsTab } from "./settings/SettingsTab";
 import { FieldSuggest } from "./ui/FieldSuggest";
 import { BOARD_VIEW, BoardView } from "./views/board/BoardView";
+import { GANTT_VIEW, GanttView } from "./views/gantt/GanttView";
 import { GRAPH_VIEW, GraphView } from "./views/graph/GraphView";
 
 export default class ProjectPlannerPlugin extends Plugin {
@@ -28,13 +29,16 @@ export default class ProjectPlannerPlugin extends Plugin {
     this.addCommand({ id: "open-board", name: "Open board", callback: () => void openBoard(this.app, planner) });
     this.addRibbonIcon("workflow", "Open project graph", () => void openGraph(this.app, planner));
     this.addCommand({ id: "open-graph", name: "Open graph", callback: () => void openGraph(this.app, planner) });
+    this.registerView(GANTT_VIEW, (leaf) => new GanttView(leaf, actions, settings));
+    this.addRibbonIcon("chart-gantt", "Open Gantt chart", () => void openGantt(this.app, planner));
+    this.addCommand({ id: "open-gantt", name: "Open Gantt", callback: () => void openGantt(this.app, planner) });
     this.addSettingTab(
       new SettingsTab(this.app, this, settings, async () => {
         await save();
         // The status characters decide how every note reads.
         await planner.indexAll();
-        for (const { view } of [BOARD_VIEW, GRAPH_VIEW].flatMap((type) => this.app.workspace.getLeavesOfType(type))) {
-          if (view instanceof BoardView || view instanceof GraphView) view.refresh();
+        for (const { view } of [BOARD_VIEW, GRAPH_VIEW, GANTT_VIEW].flatMap((type) => this.app.workspace.getLeavesOfType(type))) {
+          if (view instanceof BoardView || view instanceof GraphView || view instanceof GanttView) view.refresh();
         }
       }),
     );

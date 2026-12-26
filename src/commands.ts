@@ -9,6 +9,7 @@ import { EditTaskModal } from "./ui/EditTaskModal";
 import { pickOption, promptDate, promptText } from "./ui/prompts";
 import { QuickAddModal } from "./ui/QuickAddModal";
 import { BOARD_VIEW, BoardView } from "./views/board/BoardView";
+import { GANTT_VIEW, GanttView } from "./views/gantt/GanttView";
 import { GRAPH_VIEW, GraphView } from "./views/graph/GraphView";
 
 const STATUS_LABELS: { label: string; value: Status }[] = [
@@ -121,6 +122,15 @@ export async function openGraph(app: App, planner: Planner): Promise<void> {
   const leaf = app.workspace.getLeaf("tab");
   await leaf.setViewState({ type: GRAPH_VIEW, active: true });
   if (project && leaf.view instanceof GraphView) leaf.view.showProject(project.meta.id);
+}
+
+/** Opens a new Gantt chart, on the current project if its note is active. */
+export async function openGantt(app: App, planner: Planner): Promise<void> {
+  const active = app.workspace.getActiveFile();
+  const project = active && planner.store.getProject(active.path);
+  const leaf = app.workspace.getLeaf("tab");
+  await leaf.setViewState({ type: GANTT_VIEW, active: true });
+  if (project && leaf.view instanceof GanttView) leaf.view.showProject(project.meta.id);
 }
 
 async function newProject(app: App, planner: Planner, settings: PlannerSettings): Promise<void> {

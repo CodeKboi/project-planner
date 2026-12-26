@@ -254,6 +254,8 @@ function warningsOf(plan: Plan, node: TaskNode, options: GanttOptions): GanttWar
   if (!isOpen(node)) return warnings;
 
   if (fields.due !== undefined && fields.due < today) warnings.push({ kind: "overdue", message: `Was due on ${fields.due}` });
+  const bar = plan.bars.get(node);
+  if (bar?.late) warnings.push({ kind: "late", message: `Ends on ${bar.end}, after its due date ${fields.due ?? ""}` });
   if (statusOf(node) === "in-progress" && !node.children.length && !plan.project.subProjects.has(node.task.line)) {
     const changed = options.changedOn(plan.project, node);
     if (changed !== undefined && daysBetween(changed, today, false) >= stalledAfter) {
