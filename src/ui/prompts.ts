@@ -1,4 +1,5 @@
 import { type App, Modal, prepareFuzzySearch, type SearchResult, Setting, SuggestModal } from "obsidian";
+import { plural, t } from "../lib/i18n";
 
 let lastId = 0;
 
@@ -35,10 +36,10 @@ export function confirm(app: App, options: { title: string; text: string; items?
     if (items.length) {
       const list = modal.contentEl.createEl("ul");
       for (const item of items.slice(0, 10)) list.createEl("li", { text: item });
-      if (items.length > 10) list.createEl("li", { text: `and ${items.length - 10} more` });
+      if (items.length > 10) list.createEl("li", { text: plural(items.length - 10, "and {n} more", "and {n} more") });
     }
     new Setting(modal.contentEl)
-      .addButton((b) => b.setButtonText("Cancel").onClick(() => finish(false)))
+      .addButton((b) => b.setButtonText(t("Cancel")).onClick(() => finish(false)))
       .addButton((b) => b.setButtonText(options.confirmText).setCta().onClick(() => finish(true)));
     modal.open();
   });
@@ -46,17 +47,20 @@ export function confirm(app: App, options: { title: string; text: string; items?
 
 /** Asked when a task with open subtasks is completed. */
 export function confirmChildren(app: App, count: number): Promise<"all" | "only" | "cancel"> {
-  const them = count === 1 ? "it" : "them";
-  return ask<"all" | "only" | "cancel">(app, "Complete subtasks too?", "cancel", (modal, finish) => {
+  return ask<"all" | "only" | "cancel">(app, t("Complete subtasks too?"), "cancel", (modal, finish) => {
     modal.contentEl.createEl("p", {
-      text: `This task has ${count} open ${count === 1 ? "subtask" : "subtasks"}. Do you want to complete ${them} as well?`,
+      text: plural(
+        count,
+        "This task has {n} open subtask. Do you want to complete it as well?",
+        "This task has {n} open subtasks. Do you want to complete them as well?",
+      ),
     });
     new Setting(modal.contentEl)
-      .addButton((b) => b.setButtonText("Cancel").onClick(() => finish("cancel")))
-      .addButton((b) => b.setButtonText("Only this task").onClick(() => finish("only")))
+      .addButton((b) => b.setButtonText(t("Cancel")).onClick(() => finish("cancel")))
+      .addButton((b) => b.setButtonText(t("Only this task")).onClick(() => finish("only")))
       .addButton((b) =>
         b
-          .setButtonText(`Complete ${them} too`)
+          .setButtonText(plural(count, "Complete it too", "Complete them too"))
           .setCta()
           .onClick(() => finish("all")),
       );
@@ -90,7 +94,7 @@ export function promptText(
         if (error === null) finish(value);
         else text.inputEl.focus();
       });
-      formButtons(form, "OK", () => modal.close());
+      formButtons(form, t("OK"), () => modal.close());
       modal.open();
       text.inputEl.select();
     });
@@ -104,16 +108,16 @@ export function promptDate(app: App, options: { title: string; value?: string })
     const setting = new Setting(form);
     const input = setting.controlEl.createEl("input", { type: "date" });
     input.value = options.value ?? "";
-    labelled(setting, "Date", input);
+    labelled(setting, t("Date"), input);
     // The browser blocks the submit by itself while the date is half typed.
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       finish(input.value || null);
     });
-    const buttons = formButtons(form, "Save", () => modal.close());
+    const buttons = formButtons(form, t("Save"), () => modal.close());
     if (options.value) {
       buttons.addButton((b) => {
-        b.setButtonText("Clear date").onClick(() => finish(null));
+        b.setButtonText(t("Clear date")).onClick(() => finish(null));
         b.buttonEl.type = "button";
       });
     }
@@ -126,7 +130,7 @@ export function promptDate(app: App, options: { title: string; value?: string })
 export function formButtons(form: HTMLElement, submitText: string, cancel: () => void): Setting {
   return new Setting(form)
     .addButton((b) => {
-      b.setButtonText("Cancel").onClick(cancel);
+      b.setButtonText(t("Cancel")).onClick(cancel);
       b.buttonEl.type = "button";
     })
     .addButton((b) => {
@@ -144,7 +148,7 @@ class OptionModal<T> extends SuggestModal<{ label: string; value: T }> {
   ) {
     super(app);
     this.setPlaceholder(placeholder);
-    this.emptyStateText = "Nothing found";
+    this.emptyStateText = t("Nothing found");
   }
 
   getSuggestions(query: string): { label: string; value: T }[] {

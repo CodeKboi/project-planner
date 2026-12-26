@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Menu, Notice } from "obsidian";
   import type { BoardFilter, GroupBy, SortBy } from "../../lib/boardTypes";
+  import { plural, t } from "../../lib/i18n";
   import type { Project } from "../../lib/types";
   import { pickOption, promptText } from "../../ui/prompts";
   import { countHidden, GROUPINGS, isFiltered, readFilter, SORTS, withoutFilters } from "./filter";
@@ -29,12 +30,12 @@
     ...projects.map(({ meta, name }) => ({ id: meta.id, name, color: meta.color })),
     ...filter.projects
       .filter((id) => !projects.some(({ meta }) => meta.id === id))
-      .map((id) => ({ id, name: `${id} (not found)`, color: undefined })),
+      .map((id) => ({ id, name: t("{id} (not found)", { id }), color: undefined })),
   ]);
   const projectLabel = $derived(
     filter.projects.length > 1
-      ? `${filter.projects.length} projects`
-      : (listed.find(({ id }) => id === filter.projects[0])?.name ?? "All projects"),
+      ? plural(filter.projects.length, "{n} project", "{n} projects")
+      : (listed.find(({ id }) => id === filter.projects[0])?.name ?? t("All projects")),
   );
   const byTag = $derived(filter.groupBy === "tag" || filter.laneBy === "tag");
   const layoutChanged = $derived((filter.laneBy !== null && filter.laneBy !== filter.groupBy) || filter.sort !== "manual");
@@ -58,9 +59,9 @@
       );
     }
     if (presets.length) menu.addSeparator();
-    menu.addItem((item) => item.setTitle("Save this view as a preset").setIcon("plus").onClick(() => void savePreset()));
+    menu.addItem((item) => item.setTitle(t("Save this view as a preset")).setIcon("plus").onClick(() => void savePreset()));
     if (presets.length) {
-      menu.addItem((item) => item.setTitle("Delete a preset").setIcon("trash-2").onClick(() => void deletePreset()));
+      menu.addItem((item) => item.setTitle(t("Delete a preset")).setIcon("trash-2").onClick(() => void deletePreset()));
     }
     const button = event.currentTarget as HTMLElement;
     const box = button.getBoundingClientRect();
@@ -69,12 +70,12 @@
   async function savePreset(): Promise<void> {
     const { presets } = ui.settings();
     const name = await promptText(ui.app, {
-      title: "Save preset",
-      label: "Name",
-      placeholder: "This week by person",
+      title: t("Save preset"),
+      label: t("Name"),
+      placeholder: t("This week by person"),
       validate(value) {
-        if (!value) return "Enter a name.";
-        return presets.some((preset) => preset.name === value) ? "There is already a preset with this name." : null;
+        if (!value) return t("Enter a name.");
+        return presets.some((preset) => preset.name === value) ? t("There is already a preset with this name.") : null;
       },
     });
     if (!name) return;
@@ -84,11 +85,11 @@
   async function deletePreset(): Promise<void> {
     const { presets } = ui.settings();
     const items = presets.map((preset) => ({ label: preset.name, value: preset }));
-    const chosen = await pickOption(ui.app, items, "Choose a preset to delete");
+    const chosen = await pickOption(ui.app, items, t("Choose a preset to delete"));
     if (!chosen) return;
     presets.splice(presets.indexOf(chosen), 1);
     await ui.saveSettings();
-    new Notice(`Deleted the preset “${chosen.name}”.`);
+    new Notice(t("Deleted the preset “{name}”.", { name: chosen.name }));
   }
 </script>
 
@@ -101,7 +102,7 @@
 
 <div class="toolbar">
   <span class="group">
-    <label for={`${uid}-group`}>Group by</label>
+    <label for={`${uid}-group`}>{t("Group by")}</label>
     <select
       id={`${uid}-group`}
       class="dropdown"
@@ -125,7 +126,7 @@
             }}
             onchange={() => change({ projects: [] })}
           />
-          All projects
+          {t("All projects")}
         </label>
       </li>
       {#each listed as { id, name, color } (id)}
@@ -140,43 +141,43 @@
     </ul>
   </Popover>
 
-  <Popover label="Filter" iconName="filter" count={countHidden(filter)}>
+  <Popover label={t("Filter")} iconName="filter" count={countHidden(filter)}>
     <TagPicker
-      label="With any of these tags"
-      empty="Any tag"
+      label={t("With any of these tags")}
+      empty={t("Any tag")}
       value={filter.tags}
       options={tags}
       onchange={(next) => change({ tags: next })}
     />
     <TagPicker
-      label="Without these tags"
-      empty="None left out"
+      label={t("Without these tags")}
+      empty={t("None left out")}
       value={filter.withoutTags}
       options={tags}
       onchange={(next) => change({ withoutTags: next })}
     />
-    {@render toggle("Starred only", filter.starredOnly, (starredOnly) => change({ starredOnly }))}
-    {@render toggle("Show done", filter.showDone, (showDone) => change({ showDone }))}
-    {@render toggle("Show cancelled", filter.showCancelled, (showCancelled) => change({ showCancelled }))}
+    {@render toggle(t("Starred only"), filter.starredOnly, (starredOnly) => change({ starredOnly }))}
+    {@render toggle(t("Show done"), filter.showDone, (showDone) => change({ showDone }))}
+    {@render toggle(t("Show cancelled"), filter.showCancelled, (showCancelled) => change({ showCancelled }))}
   </Popover>
 
-  <Popover label="Display" iconName="sliders-horizontal" active={layoutChanged}>
+  <Popover label={t("Display")} iconName="sliders-horizontal" active={layoutChanged}>
     <div class="field">
-      <label for={`${uid}-lanes`}>Swimlanes</label>
+      <label for={`${uid}-lanes`}>{t("Swimlanes")}</label>
       <select
         id={`${uid}-lanes`}
         class="dropdown"
         value={filter.laneBy ?? ""}
         onchange={(event) => change({ laneBy: (event.currentTarget.value || null) as GroupBy | null })}
       >
-        <option value="">None</option>
+        <option value="">{t("None")}</option>
         {#each GROUPINGS as [value, name] (value)}
           <option {value} disabled={value === filter.groupBy}>{name}</option>
         {/each}
       </select>
     </div>
     <div class="field">
-      <label for={`${uid}-sort`}>Sort cards by</label>
+      <label for={`${uid}-sort`}>{t("Sort cards by")}</label>
       <select
         id={`${uid}-sort`}
         class="dropdown"
@@ -188,40 +189,40 @@
     </div>
     {#if byTag}
       <TagPicker
-        label="Tags to group by"
-        empty="Every tag"
+        label={t("Tags to group by")}
+        empty={t("Every tag")}
         value={filter.tagColumns}
         options={tags}
         onchange={(tagColumns) => change({ tagColumns })}
       />
     {/if}
-    {@render toggle("Subtasks as cards", filter.allLevels, (allLevels) => change({ allLevels }))}
+    {@render toggle(t("Subtasks as cards"), filter.allLevels, (allLevels) => change({ allLevels }))}
   </Popover>
 
   <button type="button" class="plain" aria-haspopup="menu" onclick={showPresets}>
-    <span class="icon" {@attach icon("bookmark")}></span>Presets
+    <span class="icon" {@attach icon("bookmark")}></span>{t("Presets")}
   </button>
 
   <input
     type="search"
-    placeholder="Search cards"
+    placeholder={t("Search cards")}
     value={filter.search}
     oninput={(event) => change({ search: event.currentTarget.value })}
   />
   {#if isFiltered(filter)}
-    <button type="button" class="plain" onclick={() => change(withoutFilters(filter))}>Clear filters</button>
+    <button type="button" class="plain" onclick={() => change(withoutFilters(filter))}>{t("Clear filters")}</button>
   {/if}
   <button
     type="button"
     class="clickable-icon refresh"
-    aria-label="Refresh"
+    aria-label={t("Refresh")}
     onclick={() => void ui.actions.refresh()}
     {@attach icon("refresh-cw")}
   ></button>
   <button
     type="button"
     class="clickable-icon undo"
-    aria-label="Undo last planner edit"
+    aria-label={t("Undo last planner edit")}
     onclick={() => void ui.actions.undo()}
     {@attach icon("undo-2")}
   ></button>

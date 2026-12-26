@@ -4,6 +4,7 @@
   import { flip } from "svelte/animate";
   import { type DndEvent, dndzone } from "svelte-dnd-action";
   import type { BoardCell, BoardContext, BoardFilter } from "../../lib/boardTypes";
+  import { plural, t } from "../../lib/i18n";
   import type { Project } from "../../lib/types";
   import Card from "./Card.svelte";
   import type { DragEvents, Item, Place } from "./drag";
@@ -109,11 +110,13 @@
     event.preventDefault();
     if (!dragging) ui.menu(event, project, node, uid);
   }
-  /** Names a card for the library's announcements. Only then, since Obsidian shows it as a tooltip. */
+  /** Names a card and its column for the library's announcements. Only then, since Obsidian shows it as a tooltip. */
   function nameCard(event: KeyboardEvent): void {
     const card = event.target as HTMLElement;
     const item = event.key === " " && list.find(({ uid }) => uid === card.dataset.taskUid);
-    if (item) card.setAttribute("aria-label", item.card.node.task.parsed.title);
+    if (!item) return;
+    card.setAttribute("aria-label", item.card.node.task.parsed.title);
+    (event.currentTarget as HTMLElement).setAttribute("aria-label", label);
   }
 </script>
 
@@ -163,7 +166,9 @@
     {/each}
   </div>
   {#if hidden > 0}
-    <button type="button" class="more" onclick={() => (more += 50)}>Show {hidden > 50 ? `50 of ${hidden}` : hidden} more</button>
+    <button type="button" class="more" onclick={() => (more += 50)}>
+      {hidden > 50 ? t("Show 50 of {count} more", { count: hidden }) : plural(hidden, "Show {n} more", "Show {n} more")}
+    </button>
   {/if}
 </div>
 

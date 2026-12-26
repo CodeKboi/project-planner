@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { icon } from "./ui";
 
   interface Props {
@@ -21,7 +22,7 @@
         <button
           type="button"
           class="tag"
-          aria-label={`Remove ${tag}`}
+          aria-label={t("Remove {tag}", { tag })}
           onclick={() => onchange(value.filter((other) => other !== tag))}
         >
           {tag}<span {@attach icon("x")}></span>
@@ -39,7 +40,7 @@
       if (tag) onchange([...value, tag]);
     }}
   >
-    <option value="">{options.length ? (value.length ? "Add a tag" : empty) : "No tags in use"}</option>
+    <option value="">{options.length ? (value.length ? t("Add a tag") : empty) : t("No tags in use")}</option>
     {#each left as tag (tag)}<option value={tag}>{tag}</option>{/each}
   </select>
 </div>

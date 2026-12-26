@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import type { IsoDate, Rollup, Task, TaskNode, TaskTree, TaskWarning, WarningKind } from "./types";
 
 type Warn = (kind: WarningKind, node: TaskNode, message: string) => void;
@@ -15,9 +16,9 @@ export function buildTree(tasks: Task[], linked?: Map<number, Rollup>): TaskTree
 
   for (const node of nodes) {
     const { fields, invalid } = node.task.parsed;
-    for (const key of new Set(invalid)) warn("invalid-field", node, `The ${key} value can't be read`);
+    for (const key of new Set(invalid)) warn("invalid-field", node, t("The {field} value can't be read", { field: key }));
     if (fields.id === undefined) continue;
-    if (byId.has(fields.id)) warn("duplicate-id", node, `ID "${fields.id}" is already used in this note`);
+    if (byId.has(fields.id)) warn("duplicate-id", node, t("ID \"{id}\" is already used in this note", { id: fields.id }));
     else byId.set(fields.id, node);
   }
 
@@ -101,9 +102,9 @@ function resolveParents(
     const nested = nestedUnder === null ? undefined : byLine.get(nestedUnder);
     const id = parsed.fields.parent;
     const target = id === undefined ? undefined : byId.get(id);
-    if (id !== undefined && !target) warn("broken-parent", node, `No task with ID "${id}" in this note`);
+    if (id !== undefined && !target) warn("broken-parent", node, t("No task with ID \"{id}\" in this note", { id }));
     if (nested && target && nested !== target) {
-      warn("parent-conflict", node, `Nested under another task than its parent link "${id}"; nesting is used`);
+      warn("parent-conflict", node, t("Nested under another task than its parent link \"{id}\"; nesting is used", { id: id ?? "" }));
     }
     node.parent = nested ?? target ?? null;
     if (!nested && target) linked.add(node);
@@ -131,7 +132,7 @@ function cutParentCycles(nodes: TaskNode[], linked: Set<TaskNode>, warn: Warn): 
       if (linked.has(next) && (!linked.has(last) || next.task.line > last.task.line)) last = next;
     }
     last.parent = null;
-    warn("parent-cycle", last, "This parent link would make the task its own ancestor, so it is ignored");
+    warn("parent-cycle", last, t("This parent link would make the task its own ancestor, so it is ignored"));
   }
 }
 
@@ -145,7 +146,7 @@ function resolveDependencies(nodes: TaskNode[], byId: Map<string, TaskNode>, war
         node.blockers.push(blocker);
         blocker.dependents.push(node);
       } else {
-        warn("broken-dependency", node, `No task with ID "${id}" in this note`);
+        warn("broken-dependency", node, t("No task with ID \"{id}\" in this note", { id }));
       }
     }
   }
@@ -186,7 +187,7 @@ function warnDependencyCycles(nodes: TaskNode[], warn: Warn): void {
     const component = start.get(node)?.component;
     const blocker = node.blockers.find((other) => finish.get(other)?.component === component);
     if (blocker) {
-      warn("dependency-cycle", node, `Waits on "${blocker.task.parsed.title}", which in turn waits on this task`);
+      warn("dependency-cycle", node, t("Waits on \"{task}\", which in turn waits on this task", { task: blocker.task.parsed.title }));
     }
   }
 }
@@ -286,7 +287,9 @@ function warnChildDates(parent: TaskNode, warn: Warn): void {
     const { due, end } = child.task.parsed.fields;
     const { rollup } = child;
     const dueLate = Boolean(due && own.due && due > own.due);
-    if (dueLate) warn("child-due-after-parent", child, `Due ${due}, after its parent's due date ${own.due}`);
+    if (dueLate) {
+      warn("child-due-after-parent", child, t("Due {due}, after its parent's due date {parentDue}", { due: due ?? "", parentDue: own.due ?? "" }));
+    }
     if (!hasOwnDates) continue;
 
     // With both ends borrowed from due, a late end is the warning above again.
@@ -295,7 +298,7 @@ function warnChildDates(parent: TaskNode, warn: Warn): void {
       (date) => date && ((from && date < from) || (to && date > to)),
     );
     if (outside) {
-      warn("child-outside-parent-dates", child, `Falls outside its parent's dates (${from ?? "…"} to ${to ?? "…"})`);
+      warn("child-outside-parent-dates", child, t("Falls outside its parent's dates ({from} to {to})", { from: from ?? "…", to: to ?? "…" }));
     }
   }
 }

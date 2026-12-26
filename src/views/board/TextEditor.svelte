@@ -1,5 +1,6 @@
 <!-- Edits a task's text on its card. -->
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { onMount, untrack } from "svelte";
 
   interface Props {
@@ -59,7 +60,7 @@
   bind:this={area}
   bind:value={text}
   rows="1"
-  aria-label="Task text"
+  aria-label={t("Task text")}
   oninput={fit}
   onkeydown={onKey}
   onblur={() => void submit(false)}

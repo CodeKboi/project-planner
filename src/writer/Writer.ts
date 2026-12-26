@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import type { EditResult, Intent } from "../lib/types";
 import { EditError, type WriteContext } from "./apply";
 import { applyAcross, type FileChange, pathsOf } from "./transfer";
@@ -64,7 +65,7 @@ export class Writer {
   undo(): Promise<EditResult> {
     return this.enqueue(async () => {
       const entry = this.history.pop();
-      if (!entry) return { ok: false, reason: "There is nothing to undo." };
+      if (!entry) return { ok: false, reason: t("There is nothing to undo.") };
       // Notes that were removed have nothing to read.
       const gone = new Set(entry.filter((step) => !isLineStep(step) && step.after === null).map((step) => step.path));
       const paths = [...new Set(entry.map((step) => step.path))].filter((path) => !gone.has(path));
@@ -122,12 +123,12 @@ export class Writer {
       await this.files.create(path, after);
       this.onWrite(path, after);
     } else if (after === null) {
-      if ((await this.files.read(path)) !== before) throw new EditError("The note changed in the meantime, so nothing was written. Try again.");
+      if ((await this.files.read(path)) !== before) throw new EditError(t("The note changed in the meantime, so nothing was written. Try again."));
       await this.files.trash(path);
       this.onWrite(path, null);
     } else {
       await this.process(path, (text) => {
-        if (text !== before) throw new EditError("The note changed in the meantime, so nothing was written. Try again.");
+        if (text !== before) throw new EditError(t("The note changed in the meantime, so nothing was written. Try again."));
         return after;
       });
     }
@@ -153,7 +154,7 @@ export class Writer {
     const result = this.queue.then(run).catch((error: unknown): EditResult => {
       if (error instanceof EditError) return { ok: false, reason: error.message };
       console.error("Project Planner: edit failed", error);
-      return { ok: false, reason: "The note could not be written." };
+      return { ok: false, reason: t("The note could not be written.") };
     });
     this.queue = result;
     return result;
@@ -176,7 +177,7 @@ function revertAll(steps: UndoStep[], read: (path: string) => string): FileChang
     const text = now.get(step.path) ?? null;
     if (isLineStep(step)) now.set(step.path, revert(text ?? "", step));
     else if (text === step.after) now.set(step.path, step.before);
-    else throw new EditError("The note has changed since that edit, so it can't be undone.");
+    else throw new EditError(t("The note has changed since that edit, so it can't be undone."));
   }
   return [...now].map(([path, after]) => ({ path, before: original.get(path) ?? null, after }));
 }
@@ -206,7 +207,7 @@ function revert(text: string, step: LineStep): string {
     const found = lines.map((_, i) => i).filter((i) => matches(i) && (step.after.length ? step.after.some((l) => l.trim()) : surrounded(i)));
     if (found.length === 1) at = found[0] ?? -1;
   }
-  if (at < 0) throw new EditError("The note has changed since that edit, so it can't be undone.");
+  if (at < 0) throw new EditError(t("The note has changed since that edit, so it can't be undone."));
   lines.splice(at, step.after.length, ...step.before);
   return lines.join("\n");
 }

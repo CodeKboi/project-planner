@@ -1,4 +1,5 @@
 import { daysBetween, isIsoDate } from "../lib/dates";
+import { t } from "../lib/i18n";
 import { makeId } from "../lib/ids";
 import { parseLine, parseMilestones, parseNote } from "../lib/parser";
 import { cascade, type Move, moveOf, readableEnd, replaceDates, type RescheduleOptions, shiftedDates } from "../lib/reschedule";
@@ -45,7 +46,7 @@ export function runIntent(text: string, intent: LocalIntent, context: WriteConte
     case "addDependency": {
       const task = note.find(intent.task);
       const on = note.find(intent.on);
-      if (task === on) throw new EditError("A task can't wait on itself.");
+      if (task === on) throw new EditError(t("A task can't wait on itself."));
       const id = note.ensureId(on);
       note.setFields(task, { dependsOn: [...(task.parsed.fields.dependsOn ?? []), id] });
       note.refuseNewCycles();
@@ -105,17 +106,17 @@ const isBlank = (line: string | undefined) => !line?.trim();
 /** Points the header's `parent_project` at another ID. */
 function setParentProject(text: string, id: string): string {
   const pattern = /^(\s*parent_project::?[ \t]*)([^\r\n]*?)([ \t]*\r?)$/m;
-  if (!pattern.test(text)) throw new EditError("The note has no parent project.");
+  if (!pattern.test(text)) throw new EditError(t("The note has no parent project."));
   return text.replace(pattern, (_, key: string, _old: string, end: string) => key + id + end);
 }
 
 /** Replaces the date of a milestone in the frontmatter, and nothing else. */
 function moveMilestone(text: string, { line, raw, name }: Milestone, date: IsoDate): string {
-  if (!isIsoDate(date)) throw new EditError(`"${date}" is not a date.`);
+  if (!isIsoDate(date)) throw new EditError(t("\"{date}\" is not a date.", { date }));
   // Dates are often alike, so the line alone could be that of another milestone by now.
   const same = parseMilestones(text).filter((other) => other.raw === raw && other.name === name);
   const target = same.find((other) => other.line === line) ?? (same.length === 1 ? same[0] : undefined);
-  if (!target) throw new EditError("The milestone changed in the note, so nothing was written. Try again.");
+  if (!target) throw new EditError(t("The milestone changed in the note, so nothing was written. Try again."));
   const lines = text.split("\n");
   lines[target.line] = raw.slice(0, target.column) + date + raw.slice(target.column + target.date.length);
   return lines.join("\n");
@@ -210,12 +211,12 @@ export class NoteEdit {
     const byId = ref.id === undefined ? [] : tasks.filter((t) => t.parsed.fields.id === ref.id);
     const matches = byId.length ? byId : tasks.filter((t) => t.parsed.raw === ref.raw);
     if (matches.length === 1 && matches[0]) return matches[0];
-    throw new EditError("The task changed in the note, so nothing was written. Try again.");
+    throw new EditError(t("The task changed in the note, so nothing was written. Try again."));
   }
 
   node(task: { line: number }): TaskNode {
     const node = this.tree.byLine.get(task.line);
-    if (!node) throw new EditError("The task could not be found.");
+    if (!node) throw new EditError(t("The task could not be found."));
     return node;
   }
 
@@ -230,7 +231,7 @@ export class NoteEdit {
   ensureId(task: Task): string {
     const existing = task.parsed.fields.id;
     if (existing !== undefined) {
-      if (this.tree.byId.get(existing)?.task !== task) throw new EditError(`The ID "${existing}" is used by more than one task.`);
+      if (this.tree.byId.get(existing)?.task !== task) throw new EditError(t("The ID \"{id}\" is used by more than one task.", { id: existing }));
       return existing;
     }
     const id = makeId(task.parsed.title, this.tree.byId.keys());
@@ -308,7 +309,7 @@ export class NoteEdit {
     }
     const canMove = ({ task: { parsed } }: TaskNode) => isOpen(parsed.status) && Object.keys(shiftedDates(parsed.fields, days, workingDays)).length > 0;
     if (!Object.keys(edits).length && !subtree(node).some((other) => other !== node && canMove(other))) {
-      throw new EditError("The task has no dates to move.");
+      throw new EditError(t("The task has no dates to move."));
     }
     this.setFields(task, edits);
     const tree = this.currentTree();
@@ -319,7 +320,7 @@ export class NoteEdit {
   rescheduleDependents(task: Task, oldEnd: IsoDate): void {
     const root = this.node(task);
     const end = readableEnd(root, task.parsed, this.rescheduling);
-    if (!end || !isIsoDate(oldEnd)) throw new EditError("The task has no end date to go by.");
+    if (!end || !isIsoDate(oldEnd)) throw new EditError(t("The task has no end date to go by."));
     const days = daysBetween(oldEnd, end, this.rescheduling.workingDays);
     if (days) this.apply(this.tree, { root, days, oldEnd, withSubtree: false });
   }
@@ -327,7 +328,7 @@ export class NoteEdit {
   acceptDates(task: Task, start: IsoDate, end: IsoDate): void {
     const { fields, invalid, title } = task.parsed;
     if ((["start", "end", "due"] as const).some((key) => fields[key] !== undefined || invalid.includes(key))) {
-      throw new EditError(`"${title}" has a date in the note by now, so nothing was written. Try again.`);
+      throw new EditError(t("\"{task}\" has a date in the note by now, so nothing was written. Try again.", { task: title }));
     }
     this.setFields(task, { start, end });
   }
@@ -388,8 +389,8 @@ export class NoteEdit {
     if (parent) {
       const nested = this.node(task).task.nestedUnder;
       if (nested === parent.line) return;
-      if (nested !== null) throw new EditError("This task is nested under another one. Outdent it first.");
-      if (task === parent) throw new EditError("A task can't be its own parent.");
+      if (nested !== null) throw new EditError(t("This task is nested under another one. Outdent it first."));
+      if (task === parent) throw new EditError(t("A task can't be its own parent."));
     }
     const id = parent && this.ensureId(parent);
     this.setFields(task, { parent: id });
@@ -402,7 +403,7 @@ export class NoteEdit {
     const before = new Set(cycles(this.tree).map((w) => `${w.kind}:${w.line}`));
     const after = cycles(buildTree(this.parse(this.text()).tasks));
     if (after.some((w) => !before.has(`${w.kind}:${w.line}`))) {
-      throw new EditError("That link would make tasks wait on each other in a circle.");
+      throw new EditError(t("That link would make tasks wait on each other in a circle."));
     }
   }
 
@@ -410,7 +411,7 @@ export class NoteEdit {
 
   private newLine(indent: string, { text, fields, status = "todo" }: NewTask): string {
     const title = text.replace(/\s+/g, " ").trim();
-    if (!title) throw new EditError("The task needs some text.");
+    if (!title) throw new EditError(t("The task needs some text."));
     const line = `${indent}- [${this.context.syntax.statusChars.todo}] ${title}`;
     return setStatus(fields ? setFields(line, fields, this.context.syntax) : line, status, this.context.syntax, this.context.today);
   }
@@ -435,7 +436,7 @@ export class NoteEdit {
   insertInSection(section: string | null | undefined, block: string[]): void {
     const { sections } = this.note;
     const heading = section === null ? undefined : section === undefined ? sections[sections.length - 1] : sections.find((s) => s.title === section);
-    if (section != null && !heading) throw new EditError(`The section "${section}" is no longer in the note.`);
+    if (section != null && !heading) throw new EditError(t("The section \"{section}\" is no longer in the note.", { section }));
     const next = sections.find((s) => s.line > (heading?.line ?? -1));
     let at = (next?.line ?? this.lines.length) - 1;
     while (at > (heading?.line ?? -1) && isBlank(this.lines[at])) at--;
@@ -478,7 +479,7 @@ export class NoteEdit {
   indent(task: Task): void {
     const siblings = this.siblings(task);
     const above = siblings[siblings.indexOf(task) - 1];
-    if (!above || !this.onlyBlankBetween(above, task)) throw new EditError("There is no task directly above to indent under.");
+    if (!above || !this.onlyBlankBetween(above, task)) throw new EditError(t("There is no task directly above to indent under."));
     // Nesting decides the parent from here on, so a link would only contradict it.
     if (task.parsed.fields.parent !== undefined) this.setFields(task, { parent: null });
     this.lines.splice(task.line, task.endLine - task.line + 1, ...this.block(task, this.childIndent(above)));
@@ -488,7 +489,7 @@ export class NoteEdit {
   outdent(task: Task): void {
     const parent = this.note.tasks.find((t) => t.line === task.nestedUnder);
     if (task.parsed.fields.parent !== undefined) this.setFields(task, { parent: null });
-    else if (!parent) throw new EditError("This task is already at the top level.");
+    else if (!parent) throw new EditError(t("This task is already at the top level."));
     if (!parent) return;
     // Below the parent's other children: in place, the ones after it would become its own.
     const block = this.block(task, parent.parsed.indent);
@@ -499,7 +500,9 @@ export class NoteEdit {
   reorder(task: Task, direction: "up" | "down"): void {
     const siblings = this.siblings(task);
     const other = siblings[siblings.indexOf(task) + (direction === "up" ? -1 : 1)];
-    if (!other || other.parsed.indent !== task.parsed.indent) throw new EditError(`There is no task to move ${direction} past.`);
+    if (!other || other.parsed.indent !== task.parsed.indent) {
+      throw new EditError(direction === "up" ? t("There is no task to move up past.") : t("There is no task to move down past."));
+    }
     const [first, second] = direction === "up" ? [other, task] : [task, other];
     const between = this.lines.slice(first.endLine + 1, second.line);
     this.replaceRange(first.line, second.endLine, [
@@ -509,7 +512,7 @@ export class NoteEdit {
 
   place(task: Task, beside: Task, position: "before" | "after"): void {
     const siblings = this.siblings(task);
-    if (task === beside || !siblings.includes(beside) || beside.parsed.indent !== task.parsed.indent) throw new EditError("Tasks can only be reordered next to each other in one section.");
+    if (task === beside || !siblings.includes(beside) || beside.parsed.indent !== task.parsed.indent) throw new EditError(t("Tasks can only be reordered next to each other in one section."));
     const block = this.lines.slice(task.line, task.endLine + 1);
     if (task.line < beside.line) {
       const last = position === "after" ? beside.endLine : beside.line - 1;

@@ -1,16 +1,17 @@
 import type { BoardCell, BoardContext, BoardEngine, BoardFilter, Card, Drop, Group, GroupBy, SortBy } from "./boardTypes";
 import { addDays, weekday } from "./dates";
+import { t } from "./i18n";
 import { isBlocked, subtree } from "./tree";
 import type { Destination, FieldEdits, IsoDate, NewTask, Priority, Project, Status, TaskChange, TaskNode } from "./types";
 
-const STATUSES: [Status, string][] = [["todo", "To do"], ["in-progress", "In progress"], ["done", "Done"], ["cancelled", "Cancelled"]];
-const PRIORITIES: [Priority, string][] = [["highest", "Highest"], ["high", "High"], ["medium", "Medium"], ["low", "Low"], ["lowest", "Lowest"]];
+const STATUSES: [Status, string][] = [["todo", t("To do")], ["in-progress", t("In progress")], ["done", t("Done")], ["cancelled", t("Cancelled")]];
+const PRIORITIES: [Priority, string][] = [["highest", t("Highest")], ["high", t("High")], ["medium", t("Medium")], ["low", t("Low")], ["lowest", t("Lowest")]];
 const DUE = [
-  ["overdue", "Overdue"],
-  ["today", "Today"],
-  ["this-week", "This week"],
-  ["next-week", "Next week"],
-  ["later", "Later"],
+  ["overdue", t("Overdue")],
+  ["today", t("Today")],
+  ["this-week", t("This week")],
+  ["next-week", t("Next week")],
+  ["later", t("Later")],
 ] as const;
 type DueBucket = (typeof DUE)[number][0] | typeof NONE;
 
@@ -147,22 +148,22 @@ function groupsOf(by: GroupBy, projects: Project[], filter: BoardFilter): Group[
         ([status]) => (status !== "done" || filter.showDone) && (status !== "cancelled" || filter.showCancelled),
       ).map(([status, label]) => group(status, label));
     case "due":
-      return [...DUE.map(([key, label]) => ({ key, label, droppable: key !== "overdue" })), group(NONE, "No date")];
+      return [...DUE.map(([key, label]) => ({ key, label, droppable: key !== "overdue" })), group(NONE, t("No date"))];
     case "priority":
-      return [...PRIORITIES.map(([priority, label]) => group(priority, label)), group(NONE, "None")];
+      return [...PRIORITIES.map(([priority, label]) => group(priority, label)), group(NONE, t("None"))];
     case "project":
       return projects.map(({ path, name, meta }) => ({ ...group(path, name), ...(meta.color ? { color: meta.color } : {}) }));
     case "section": {
       const titles = new Set(projects.flatMap((project) => project.note.sections.map((section) => section.title)));
       const none = projects.length === 1 || tasks().some((task) => task.section === null);
       return [
-        ...(none ? [group(NONE, "No section")] : []),
-        ...[...titles].map((title) => group(SECTION + title, title || "Untitled heading")),
+        ...(none ? [group(NONE, t("No section"))] : []),
+        ...[...titles].map((title) => group(SECTION + title, title || t("Untitled heading"))),
       ];
     }
     case "person": {
       const names = new Set(tasks().flatMap((task) => task.parsed.fields.people ?? []));
-      return [group(NONE, "Unassigned"), ...[...names].sort(byName).map((name) => group(PERSON + name, name))];
+      return [group(NONE, t("Unassigned")), ...[...names].sort(byName).map((name) => group(PERSON + name, name))];
     }
     case "tag": {
       const chosen = filter.tagColumns.length > 0;
@@ -172,7 +173,7 @@ function groupsOf(by: GroupBy, projects: Project[], filter: BoardFilter): Group[
       }
       const entries = [...labels];
       if (!chosen) entries.sort(([a], [b]) => byName(a, b));
-      return [group(NONE, "No tag"), ...entries.map(([tag, label]) => group(TAG + tag, label))];
+      return [group(NONE, t("No tag")), ...entries.map(([tag, label]) => group(TAG + tag, label))];
     }
   }
 }

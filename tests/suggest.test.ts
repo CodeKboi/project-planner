@@ -262,3 +262,19 @@ it("spots fenced code blocks", () => {
   const inside = lines.map((_, i) => isInCodeBlock((line) => lines[line] ?? "", i));
   expect(inside).toEqual([false, false, true, true, true, false, false, true, true, true]);
 });
+
+it("reads what is typed in English and by the translated labels", async () => {
+  vi.resetModules();
+  const { setLanguage } = await import("../src/lib/i18n");
+  setLanguage("de", { Due: "Fällig", Tomorrow: "Morgen", Highest: "Höchste" });
+  const translated = await import("../src/lib/suggest");
+  const offered = (line: string) => {
+    const settings = { autocomplete: "auto" as const, autocompleteMinChars: 3, syntax: DEFAULT_SYNTAX };
+    return translated.suggest({ line, lineNumber: 0, cursor: line.length, tasks: () => [], today: TODAY, settings }).map((s) => s.label);
+  };
+  expect(offered("- [ ] Paint d")).toContain("Fällig");
+  expect(offered("- [ ] Paint fä")).toEqual(["Fällig"]);
+  expect(offered("- [ ] Paint due tom")).toEqual(["Morgen"]);
+  expect(offered("- [ ] Paint due mor")).toEqual(["Morgen"]);
+  expect(offered("- [ ] Paint prio high")).toEqual(["High", "Höchste"]);
+});

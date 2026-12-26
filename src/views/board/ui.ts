@@ -2,21 +2,22 @@ import { type App, moment, setIcon } from "obsidian";
 import type { Attachment } from "svelte/attachments";
 import type { Actions } from "../../actions";
 import type { BoardFilter } from "../../lib/boardTypes";
+import { t } from "../../lib/i18n";
 import type { IsoDate, Priority, Project, Status, TaskNode } from "../../lib/types";
 import type { PlannerSettings } from "../../settings/settings";
 
 export const STATUSES: [Status, string][] = [
-  ["todo", "To do"],
-  ["in-progress", "In progress"],
-  ["done", "Done"],
-  ["cancelled", "Cancelled"],
+  ["todo", t("To do")],
+  ["in-progress", t("In progress")],
+  ["done", t("Done")],
+  ["cancelled", t("Cancelled")],
 ];
 export const PRIORITIES: Record<Priority, { label: string; icon: string }> = {
-  highest: { label: "Highest", icon: "chevrons-up" },
-  high: { label: "High", icon: "chevron-up" },
-  medium: { label: "Medium", icon: "equal" },
-  low: { label: "Low", icon: "chevron-down" },
-  lowest: { label: "Lowest", icon: "chevrons-down" },
+  highest: { label: t("Highest"), icon: "chevrons-up" },
+  high: { label: t("High"), icon: "chevron-up" },
+  medium: { label: t("Medium"), icon: "equal" },
+  low: { label: t("Low"), icon: "chevron-down" },
+  lowest: { label: t("Lowest"), icon: "chevrons-down" },
 };
 
 /** Parts of the view that live outside the components. */
@@ -70,9 +71,9 @@ function format(date: IsoDate, options: Intl.DateTimeFormatOptions): string {
 /** "Today", "28 Dec", or with the year if it is another one. */
 export function shortDate(date: IsoDate, today: IsoDate): string {
   const days = (Date.parse(date) - Date.parse(today)) / 86_400_000;
-  if (days === 0) return "Today";
-  if (days === 1) return "Tomorrow";
-  if (days === -1) return "Yesterday";
+  if (days === 0) return t("Today");
+  if (days === 1) return t("Tomorrow");
+  if (days === -1) return t("Yesterday");
   const sameYear = date.slice(0, 4) === today.slice(0, 4);
   return format(date, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
 }

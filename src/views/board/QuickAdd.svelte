@@ -2,6 +2,7 @@
 <script lang="ts">
   import { newTaskIn } from "../../lib/board";
   import type { BoardContext, BoardFilter } from "../../lib/boardTypes";
+  import { t } from "../../lib/i18n";
   import type { Project } from "../../lib/types";
   import type { Place } from "./drag";
   import type { BoardUi } from "./ui";
@@ -83,19 +84,19 @@
     if (!form.contains(event.relatedTarget as Node | null)) active = false;
   }}
 >
-  <span {id} hidden>Add task to {label}</span>
+  <span {id} hidden>{t("Add task to {column}", { column: label })}</span>
   <input
     type="text"
     aria-labelledby={id}
-    placeholder="Add task"
+    placeholder={t("Add task")}
     enterkeyhint="done"
     bind:this={input}
     bind:value={text}
     onkeydown={onKey}
   />
   {#if mustChoose}
-    <select class="dropdown" aria-label="Project for the new task" bind:this={select} bind:value={chosen} onchange={choose}>
-      <option value="" disabled>Choose a project</option>
+    <select class="dropdown" aria-label={t("Project for the new task")} bind:this={select} bind:value={chosen} onchange={choose}>
+      <option value="" disabled>{t("Choose a project")}</option>
       {#each choices as { meta, name } (meta.id)}<option value={meta.id}>{name}</option>{/each}
     </select>
   {/if}

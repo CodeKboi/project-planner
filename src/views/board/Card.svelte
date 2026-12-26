@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { BoardFilter, CardField } from "../../lib/boardTypes";
+  import { t } from "../../lib/i18n";
   import Checklist from "./Checklist.svelte";
   import type { Item } from "./drag";
   import Inline from "./Inline.svelte";
@@ -61,13 +62,13 @@
       <!-- By keyboard, Enter on the card opens every field, this one included. -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="text" id={`${uid}-text`} onclick={onText} ondblclick={(event) => event.stopPropagation()}>
-        {#if parsed.title}<Inline text={parsed.title} path={project.path} {ui} />{:else}<em>Untitled task</em>{/if}
+        {#if parsed.title}<Inline text={parsed.title} path={project.path} {ui} />{:else}<em>{t("Untitled task")}</em>{/if}
       </div>
       {#if subProject}
         <button
           type="button"
           class="clickable-icon small"
-          aria-label="Open sub-project note"
+          aria-label={t("Open sub-project note")}
           onclick={(event) => ui.openLink(event, subProject, project.path)}
           {@attach icon("folder-symlink")}
         ></button>
@@ -75,7 +76,7 @@
       <button
         type="button"
         class="clickable-icon small edit"
-        aria-label="Edit task"
+        aria-label={t("Edit task")}
         onclick={() => ui.actions.edit(project.path, node)}
         {@attach icon("pencil")}
       ></button>
@@ -84,7 +85,7 @@
 
   {#if progress !== undefined}
     {const percent = $derived(Math.round(progress))}
-    <div class="progress" aria-label={`Progress ${percent}%${rollup.progressRolledUp ? ", from subtasks" : ""}`}>
+    <div class="progress" aria-label={rollup.progressRolledUp ? t("Progress {percent}%, from subtasks", { percent }) : t("Progress {percent}%", { percent })}>
       <div class={["bar", { rolled: rollup.progressRolledUp }]}><div style:width={`${percent}%`}></div></div>
       <span>{percent}%</span>
       {#if rollup.progressRolledUp}<span class="rolled-mark" {@attach icon("list-tree")}></span>{/if}
@@ -94,17 +95,17 @@
   {#if meta}
     <div class="meta">
       {#if blocked}
-        <span class="chip blocked" aria-label={waitsFor.length ? `Waiting for ${waitsFor.join(", ")}` : "Waiting for another task"}>
-          <span {@attach icon("lock")}></span>Blocked
+        <span class="chip blocked" aria-label={waitsFor.length ? t("Waiting for {tasks}", { tasks: waitsFor.join(", ") }) : t("Waiting for another task")}>
+          <span {@attach icon("lock")}></span>{t("Blocked")}
         </span>
       {/if}
       {#if priority}
-        <span class={["chip", "priority", fields.priority]} aria-label={`Priority: ${priority.label}`}>
+        <span class={["chip", "priority", fields.priority]} aria-label={t("Priority: {priority}", { priority: priority.label })}>
           <span {@attach icon(priority.icon)}></span>
         </span>
       {/if}
       {#if due}
-        <span class={["chip", { overdue: card.overdue }]} aria-label={`${card.overdue ? "Overdue" : "Due"}: ${longDate(due)}`}>
+        <span class={["chip", { overdue: card.overdue }]} aria-label={card.overdue ? t("Overdue: {date}", { date: longDate(due) }) : t("Due: {date}", { date: longDate(due) })}>
           <span {@attach icon("calendar")}></span>{shortDate(due, ui.today())}
         </span>
       {/if}
@@ -125,7 +126,9 @@
           type="button"
           class="chip subtasks"
           aria-expanded={open}
-          aria-label={`${open ? "Hide" : "Show"} subtasks, ${rollup.childDone} of ${rollup.childTotal} done`}
+          aria-label={open
+            ? t("Hide subtasks, {done} of {total} done", { done: rollup.childDone, total: rollup.childTotal })
+            : t("Show subtasks, {done} of {total} done", { done: rollup.childDone, total: rollup.childTotal })}
           onclick={() => (open ? ui.expanded.delete(item.uid) : ui.expanded.add(item.uid))}
         >
           <span {@attach icon("list-checks")}></span>

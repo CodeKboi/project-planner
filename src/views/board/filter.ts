@@ -1,20 +1,21 @@
 import type { BoardFilter, GroupBy, SortBy } from "../../lib/boardTypes";
+import { t } from "../../lib/i18n";
 import type { PlannerSettings } from "../../settings/settings";
 
 export const GROUPINGS: [GroupBy, string][] = [
-  ["status", "Status"],
-  ["due", "Due date"],
-  ["project", "Project"],
-  ["section", "Section"],
-  ["priority", "Priority"],
-  ["person", "Person"],
-  ["tag", "Tag"],
+  ["status", t("Status")],
+  ["due", t("Due date")],
+  ["project", t("Project")],
+  ["section", t("Section")],
+  ["priority", t("Priority")],
+  ["person", t("Person")],
+  ["tag", t("Tag")],
 ];
 export const SORTS: [SortBy, string][] = [
-  ["manual", "Order in the note"],
-  ["due", "Due date"],
-  ["priority", "Priority"],
-  ["start", "Start date"],
+  ["manual", t("Order in the note")],
+  ["due", t("Due date")],
+  ["priority", t("Priority")],
+  ["start", t("Start date")],
 ];
 
 const isGrouping = (value: unknown): value is GroupBy => GROUPINGS.some(([key]) => key === value);

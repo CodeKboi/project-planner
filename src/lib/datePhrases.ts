@@ -1,4 +1,5 @@
 import { addDays, isIsoDate, weekday } from "./dates";
+import { t } from "./i18n";
 import type { IsoDate } from "./types";
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -19,16 +20,18 @@ const MONTHS = [
 
 export interface DateSuggestion {
   label: string;
+  /** What can be typed for it, whatever the language of the label. */
+  phrase: string;
   date: IsoDate;
 }
 
 export function defaultDateSuggestions(today: IsoDate): DateSuggestion[] {
   return [
-    { label: "Today", date: today },
-    { label: "Tomorrow", date: addDays(today, 1) },
-    { label: "Next Monday", date: nextWeekday(today, 1) },
-    { label: "End of week", date: endOfWeek(today) },
-    { label: "In 1 week", date: addDays(today, 7) },
+    { label: t("Today"), phrase: "today", date: today },
+    { label: t("Tomorrow"), phrase: "tomorrow", date: addDays(today, 1) },
+    { label: t("Next Monday"), phrase: "next monday", date: nextWeekday(today, 1) },
+    { label: t("End of week"), phrase: "end of week", date: endOfWeek(today) },
+    { label: t("In 1 week"), phrase: "in 1 week", date: addDays(today, 7) },
   ];
 }
 

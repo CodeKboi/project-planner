@@ -1,5 +1,6 @@
 import { type App, Modal, Notice } from "obsidian";
 import { mount, unmount } from "svelte";
+import { t } from "../lib/i18n";
 import { subtree } from "../lib/tree";
 import type {
   FieldEdits,
@@ -263,11 +264,11 @@ export class EditTaskModal extends Modal {
   onOpen(): void {
     const session = TaskSession.start(this.app, this.api, this.path, this.line);
     if (!session) {
-      new Notice("There is no project task on this line.");
+      new Notice(t("There is no project task on this line."));
       this.close();
       return;
     }
-    this.setTitle("Edit task");
+    this.setTitle(t("Edit task"));
     this.view = mount(EditTask, { target: this.contentEl, props: { session, close: () => this.close() } });
   }
 

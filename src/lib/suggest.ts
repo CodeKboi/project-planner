@@ -1,6 +1,7 @@
 import type { PlannerSettings } from "../settings/settings";
 import { defaultDateSuggestions, parseDatePhrase } from "./datePhrases";
 import { FIELD_EMOJI, PRIORITY_EMOJI } from "./fields";
+import { t } from "./i18n";
 import { makeId } from "./ids";
 import { parseLine } from "./parser";
 import { formatField, lineStyle } from "./serializer";
@@ -47,6 +48,8 @@ type OfferedKey =
 interface Field {
   key: OfferedKey;
   label: string;
+  /** Can be typed in full instead of the keyword. Like the keyword, the same in every language. */
+  name: string;
   keyword: string;
   /** Emoji that comes before a value. Priority and starred have none: the emoji is the value. */
   marker?: string;
@@ -54,36 +57,36 @@ interface Field {
 
 /** In the order they are offered. */
 const FIELDS: Field[] = [
-  { key: "due", label: "Due", keyword: "due", marker: FIELD_EMOJI.due },
-  { key: "start", label: "Start", keyword: "start", marker: FIELD_EMOJI.start },
-  { key: "end", label: "End", keyword: "end", marker: FIELD_EMOJI.end },
-  { key: "scheduled", label: "Scheduled", keyword: "sched", marker: FIELD_EMOJI.scheduled },
-  { key: "dependsOn", label: "Depends on", keyword: "after", marker: FIELD_EMOJI.dependsOn },
-  { key: "parent", label: "Parent", keyword: "parent", marker: FIELD_EMOJI.parent },
-  { key: "priority", label: "Priority", keyword: "prio" },
-  { key: "progress", label: "Progress", keyword: "prog", marker: FIELD_EMOJI.progress },
-  { key: "people", label: "People", keyword: "who", marker: FIELD_EMOJI.people },
-  { key: "hours", label: "Hours", keyword: "hours", marker: FIELD_EMOJI.hours },
-  { key: "starred", label: "Starred", keyword: "star" },
+  { key: "due", label: t("Due"), name: "due", keyword: "due", marker: FIELD_EMOJI.due },
+  { key: "start", label: t("Start"), name: "start", keyword: "start", marker: FIELD_EMOJI.start },
+  { key: "end", label: t("End"), name: "end", keyword: "end", marker: FIELD_EMOJI.end },
+  { key: "scheduled", label: t("Scheduled"), name: "scheduled", keyword: "sched", marker: FIELD_EMOJI.scheduled },
+  { key: "dependsOn", label: t("Depends on"), name: "depends on", keyword: "after", marker: FIELD_EMOJI.dependsOn },
+  { key: "parent", label: t("Parent"), name: "parent", keyword: "parent", marker: FIELD_EMOJI.parent },
+  { key: "priority", label: t("Priority"), name: "priority", keyword: "prio" },
+  { key: "progress", label: t("Progress"), name: "progress", keyword: "prog", marker: FIELD_EMOJI.progress },
+  { key: "people", label: t("People"), name: "people", keyword: "who", marker: FIELD_EMOJI.people },
+  { key: "hours", label: t("Hours"), name: "hours", keyword: "hours", marker: FIELD_EMOJI.hours },
+  { key: "starred", label: t("Starred"), name: "starred", keyword: "star" },
 ];
 
 /** The field a complete word stands for: its keyword or its name. */
 const namedField = (word: string): Field | undefined =>
-  FIELDS.find(({ keyword, label }) => [keyword, label.toLowerCase()].includes(word.toLowerCase()));
+  FIELDS.find(({ keyword, name }) => [keyword, name].includes(word.toLowerCase()));
 
 const PRIORITIES: { value: Priority; label: string }[] = [
-  { value: "highest", label: "Highest" },
-  { value: "high", label: "High" },
-  { value: "medium", label: "Medium" },
-  { value: "low", label: "Low" },
-  { value: "lowest", label: "Lowest" },
+  { value: "highest", label: t("Highest") },
+  { value: "high", label: t("High") },
+  { value: "medium", label: t("Medium") },
+  { value: "low", label: t("Low") },
+  { value: "lowest", label: t("Lowest") },
 ];
 
 const STATUS_LABELS: Record<Status, string> = {
-  todo: "To do",
-  "in-progress": "In progress",
-  done: "Done",
-  cancelled: "Cancelled",
+  todo: t("To do"),
+  "in-progress": t("In progress"),
+  done: t("Done"),
+  cancelled: t("Cancelled"),
 };
 
 const VARIATION_SELECTOR = "\uFE0F";
@@ -275,7 +278,7 @@ class Engine {
     const typed = query.toLowerCase();
     return FIELDS.filter(
       (field) =>
-        (field.label.toLowerCase().startsWith(typed) || field.keyword.startsWith(typed)) && this.isOffered(field, from),
+        [field.label.toLowerCase(), field.name, field.keyword].some((text) => text.startsWith(typed)) && this.isOffered(field, from),
     ).map((field) => {
       if (field.key === "starred") {
         return this.finish({ label: field.label, detail: FIELD_EMOJI.starred, text: this.write(from)("starred", true) }, from);
@@ -335,7 +338,7 @@ class Engine {
       case "parent":
         return this.tasks(key, filter, from, listed).map((task) => ({ ...task, text: write(key, task.item) }));
       case "priority":
-        return PRIORITIES.filter(({ value }) => value.startsWith(filter.trim()))
+        return PRIORITIES.filter(({ value, label }) => [value, label.toLowerCase()].some((text) => text.startsWith(filter.trim())))
           .sort((a, b) => Number(b.value === filter.trim()) - Number(a.value === filter.trim()))
           .map(({ value, label }) => ({ label, detail: PRIORITY_EMOJI[value], text: write(key, value) }));
       case "progress": {
@@ -350,13 +353,13 @@ class Engine {
         return typed ? [{ label: `${Number(typed)}h`, text: write(key, Number(typed)) }] : [];
       }
       case "starred":
-        return filter ? [] : [{ label: "Starred", detail: FIELD_EMOJI.starred, text: write(key, true) }];
+        return filter ? [] : [{ label: t("Starred"), detail: FIELD_EMOJI.starred, text: write(key, true) }];
     }
   }
 
   private dates(filter: string): { label: string; date: IsoDate }[] {
     const { today } = this.request;
-    const dates = defaultDateSuggestions(today).filter(({ label }) => label.toLowerCase().startsWith(filter));
+    const dates: { label: string; date: IsoDate }[] = defaultDateSuggestions(today).filter(({ label, phrase }) => [label.toLowerCase(), phrase].some((text) => text.startsWith(filter)));
     const date = parseDatePhrase(filter, today);
     if (date && !dates.some((other) => other.date === date)) {
       const label = filter.trim();

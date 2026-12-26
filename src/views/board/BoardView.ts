@@ -2,6 +2,7 @@ import { type HoverParent, type HoverPopover, ItemView, Keymap, type ViewStateRe
 import { mount, unmount } from "svelte";
 import type { Actions } from "../../actions";
 import type { BoardFilter } from "../../lib/boardTypes";
+import { t } from "../../lib/i18n";
 import type { PlannerSettings } from "../../settings/settings";
 import Board from "./Board.svelte";
 import { defaultFilter, readFilter } from "./filter";
@@ -36,7 +37,7 @@ export class BoardView extends ItemView implements HoverParent {
     return BOARD_VIEW;
   }
   getDisplayText(): string {
-    return "Board";
+    return t("Board");
   }
 
   getState(): Record<string, unknown> {

@@ -1,5 +1,6 @@
 <!-- The subtasks of one task, as a list to tick and add to. -->
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import type { Project, TaskNode } from "../../lib/types";
   import Checklist from "./Checklist.svelte";
   import Inline from "./Inline.svelte";
@@ -79,13 +80,13 @@
       >
         <StatusBox node={child} labelledby={label} onclick={() => ui.toggle(project, child)} />
         <span class={["text", { closed: isClosed(task.status) }]} id={label}>
-          {#if task.title}<Inline text={task.title} path={project.path} {ui} />{:else}<em>Untitled task</em>{/if}
+          {#if task.title}<Inline text={task.title} path={project.path} {ui} />{:else}<em>{t("Untitled task")}</em>{/if}
         </span>
         {#if subProject}
           <button
             type="button"
             class="clickable-icon link"
-            aria-label="Open sub-project note"
+            aria-label={t("Open sub-project note")}
             onclick={(event) => ui.openLink(event, subProject, project.path)}
             {@attach icon("folder-symlink")}
           ></button>
@@ -95,7 +96,9 @@
             type="button"
             class="deeper"
             aria-expanded={ui.expanded.has(uid)}
-            aria-label={`${ui.expanded.has(uid) ? "Hide" : "Show"} subtasks, ${child.rollup.childDone} of ${child.rollup.childTotal} done`}
+            aria-label={ui.expanded.has(uid)
+              ? t("Hide subtasks, {done} of {total} done", { done: child.rollup.childDone, total: child.rollup.childTotal })
+              : t("Show subtasks, {done} of {total} done", { done: child.rollup.childDone, total: child.rollup.childTotal })}
             onclick={() => (ui.expanded.has(uid) ? ui.expanded.delete(uid) : ui.expanded.add(uid))}
           >
             {child.rollup.childDone}/{child.rollup.childTotal}
@@ -112,7 +115,7 @@
     <li>
       <input
         type="text"
-        placeholder="Add subtask"
+        placeholder={t("Add subtask")}
         enterkeyhint="done"
         bind:this={input}
         bind:value={text}

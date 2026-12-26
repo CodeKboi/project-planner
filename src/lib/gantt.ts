@@ -1,9 +1,10 @@
 import { daysBetween, isWorkingDay, shiftDate } from "./dates";
 import type { Bar, GanttChart, GanttEngine, GanttLink, GanttOptions, GanttRow, GanttWarning, GroupRow, Suggested } from "./ganttTypes";
+import { t } from "./i18n";
 import { effectiveBlockers, subtree } from "./tree";
 import type { IsoDate, Project, Status, TaskNode } from "./types";
 
-const STATUSES: [Status, string][] = [["todo", "To do"], ["in-progress", "In progress"], ["done", "Done"], ["cancelled", "Cancelled"]];
+const STATUSES: [Status, string][] = [["todo", t("To do")], ["in-progress", t("In progress")], ["done", t("Done")], ["cancelled", t("Cancelled")]];
 const DEFAULT_HOURS_PER_DAY = 8;
 /** Longest suggested length in days, so that a typo in the hours can't stretch the chart without end. */
 const MAX_LENGTH = 3650;
@@ -248,26 +249,27 @@ function warningsOf(plan: Plan, node: TaskNode, options: GanttOptions): GanttWar
   const warnings: GanttWarning[] = [];
   const to = fields.end ?? fields.due;
   if (fields.start !== undefined && to !== undefined && fields.start > to) {
-    const side = fields.end === undefined ? "due date" : "end";
-    warnings.push({ kind: "dates-reversed", message: `Starts on ${fields.start}, after its ${side} ${to}` });
+    const dates = { start: fields.start, end: to };
+    const message = fields.end === undefined ? t("Starts on {start}, after its due date {end}", dates) : t("Starts on {start}, after its end {end}", dates);
+    warnings.push({ kind: "dates-reversed", message });
   }
   if (!isOpen(node)) return warnings;
 
-  if (fields.due !== undefined && fields.due < today) warnings.push({ kind: "overdue", message: `Was due on ${fields.due}` });
+  if (fields.due !== undefined && fields.due < today) warnings.push({ kind: "overdue", message: t("Was due on {date}", { date: fields.due }) });
   const bar = plan.bars.get(node);
-  if (bar?.late) warnings.push({ kind: "late", message: `Ends on ${bar.end}, after its due date ${fields.due ?? ""}` });
+  if (bar?.late) warnings.push({ kind: "late", message: t("Ends on {end}, after its due date {due}", { end: bar.end, due: fields.due ?? "" }) });
   if (statusOf(node) === "in-progress" && !node.children.length && !plan.project.subProjects.has(node.task.line)) {
     const changed = options.changedOn(plan.project, node);
     if (changed !== undefined && daysBetween(changed, today, false) >= stalledAfter) {
-      warnings.push({ kind: "stalled", message: `In progress, but not changed since ${changed}` });
+      warnings.push({ kind: "stalled", message: t("In progress, but not changed since {date}", { date: changed }) });
     }
   }
   const start = plan.bars.get(node)?.start ?? "";
   for (const blocker of effectiveBlockers(node)) {
     const end = overlap(plan, node, blocker);
     if (end === undefined) continue;
-    const title = blocker.task.parsed.title || "Untitled task";
-    warnings.push({ kind: "before-blocker", message: `Starts on ${start}, but waits on "${title}", which ends on ${end}` });
+    const title = blocker.task.parsed.title || t("Untitled task");
+    warnings.push({ kind: "before-blocker", message: t("Starts on {start}, but waits on \"{task}\", which ends on {end}", { start, task: title, end }) });
   }
   return warnings;
 }
@@ -294,7 +296,7 @@ function projectGroup(plan: Plan): GroupContent {
     let section = sections.get(title);
     if (!section) {
       const key = `${project.path}:section:${title}`;
-      section = content({ key, label: title || "Untitled heading", level: 1, project, section: title });
+      section = content({ key, label: title || t("Untitled heading"), level: 1, project, section: title });
       sections.set(title, section);
     }
     section.roots.push(root);
@@ -306,7 +308,7 @@ function projectGroup(plan: Plan): GroupContent {
 /** Groups without tasks are left out. */
 function valueGroups(plans: Plan[], by: "status" | "tag" | "person"): GroupContent[] {
   const roots = plans.flatMap(shownRoots);
-  const none = content({ key: `${by}:`, label: by === "tag" ? "No tag" : "No person" });
+  const none = content({ key: `${by}:`, label: by === "tag" ? t("No tag") : t("No person") });
   const groups = new Map<string, GroupContent>();
   const add = (value: string, label: string) => {
     if (!groups.has(value)) groups.set(value, content({ key: `${by}:${value}`, label }));

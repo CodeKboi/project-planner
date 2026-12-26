@@ -51,10 +51,10 @@ describe("parseDatePhrase", () => {
 
 it("offers the default dates", () => {
   expect(defaultDateSuggestions(TODAY)).toEqual([
-    { label: "Today", date: "2026-03-04" },
-    { label: "Tomorrow", date: "2026-03-05" },
-    { label: "Next Monday", date: "2026-03-09" },
-    { label: "End of week", date: "2026-03-08" },
-    { label: "In 1 week", date: "2026-03-11" },
+    { label: "Today", phrase: "today", date: "2026-03-04" },
+    { label: "Tomorrow", phrase: "tomorrow", date: "2026-03-05" },
+    { label: "Next Monday", phrase: "next monday", date: "2026-03-09" },
+    { label: "End of week", phrase: "end of week", date: "2026-03-08" },
+    { label: "In 1 week", phrase: "in 1 week", date: "2026-03-11" },
   ]);
 });

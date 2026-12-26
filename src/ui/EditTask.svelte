@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Notice, setIcon } from "obsidian";
   import { onMount, tick, untrack } from "svelte";
+  import { t } from "../lib/i18n";
   import type { DateField, FieldKey, Intent, Priority, Status, TaskNode } from "../lib/types";
   import {
     candidates,
@@ -27,30 +28,30 @@
   type Action = "tick" | "up" | "down" | "indent" | "outdent";
 
   const STATUSES: [Status, string][] = [
-    ["todo", "To do"],
-    ["in-progress", "In progress"],
-    ["done", "Done"],
-    ["cancelled", "Cancelled"],
+    ["todo", t("To do")],
+    ["in-progress", t("In progress")],
+    ["done", t("Done")],
+    ["cancelled", t("Cancelled")],
   ];
   const statusName = (status: Status) => STATUSES.find(([key]) => key === status)?.[1] ?? status;
   const PRIORITIES: [Priority | "", string][] = [
-    ["", "None"],
-    ["highest", "Highest"],
-    ["high", "High"],
-    ["medium", "Medium"],
-    ["low", "Low"],
-    ["lowest", "Lowest"],
+    ["", t("None")],
+    ["highest", t("Highest")],
+    ["high", t("High")],
+    ["medium", t("Medium")],
+    ["low", t("Low")],
+    ["lowest", t("Lowest")],
   ];
   const DATES = [
-    ["start", "Start"],
-    ["end", "End"],
-    ["due", "Due"],
-    ["scheduled", "Scheduled"],
+    ["start", t("Start")],
+    ["end", t("End")],
+    ["due", t("Due")],
+    ["scheduled", t("Scheduled")],
   ] as const;
   const STAMPS: [DateField, string][] = [
-    ["created", "Created"],
-    ["done", "Done"],
-    ["cancelled", "Cancelled"],
+    ["created", t("Created")],
+    ["done", t("Done")],
+    ["cancelled", t("Cancelled")],
   ];
 
   const { session, close }: { session: TaskSession; close: () => void } = $props();
@@ -112,7 +113,7 @@
     if (closed) return;
     if (!session.refresh()) {
       closed = true;
-      new Notice("This task is no longer in the note, so its window was closed.");
+      new Notice(t("This task is no longer in the note, so its window was closed."));
       close();
       return;
     }
@@ -147,7 +148,7 @@
 
   async function save(): Promise<void> {
     if (busy) return;
-    textError = !draft.text.trim() && parsed.title ? "Enter some text for the task." : "";
+    textError = !draft.text.trim() && parsed.title ? t("Enter some text for the task.") : "";
     // Also catches half-typed dates, whose value reads as empty.
     if (textError || !form.checkValidity()) {
       tab = "details";
@@ -162,7 +163,7 @@
       const chosen = [...draft.dependsOn.filter((link) => !known.has(linkKey(link))), draft.parent ?? []].flat();
       const gone = chosen.find((link) => linkKey(link) !== (base.parent && linkKey(base.parent)) && !session.find(link));
       if (gone) {
-        new Notice(`“${gone.title || gone.id}” is no longer in this note. Choose another task.`);
+        new Notice(t("“{task}” is no longer in this note. Choose another task.", { task: gone.title || (gone.id ?? "") }));
         return;
       }
       if (plan.edit) {
@@ -192,24 +193,29 @@
       .filter(({ value }) => !taken.has(linkKey(value)))
       .map(({ node, value }) => ({
         value,
-        label: [value.title || "Untitled task", node.task.section, statusName(node.task.parsed.status)]
+        label: [value.title || t("Untitled task"), node.task.section, statusName(node.task.parsed.status)]
           .filter(Boolean)
           .join(" · "),
       }));
     return pickOption(session.app, items, placeholder);
   }
   async function pickParent(): Promise<void> {
-    const link = await pick("parent", "Search for a parent task");
+    const link = await pick("parent", t("Search for a parent task"));
     if (link) draft.parent = link;
   }
   async function pickDependency(): Promise<void> {
-    const link = await pick("blocker", "Search for a task to wait for");
+    const link = await pick("blocker", t("Search for a task to wait for"));
     if (link && !draft.dependsOn.some((d) => linkKey(d) === linkKey(link))) draft.dependsOn.push(link);
   }
   function linkName(link: TaskLink): string {
     const node = link.id ? view.project.tree.byId.get(link.id) : undefined;
-    if (link.id && !node) return `${link.id} (not in this note)`;
-    return (node?.task.parsed.title ?? link.title) || link.id || "Untitled task";
+    if (link.id && !node) return t("{id} (not in this note)", { id: link.id });
+    return (node?.task.parsed.title ?? link.title) || link.id || t("Untitled task");
+  }
+
+  function subtaskDates(start = "", end = ""): string {
+    if (!start) return t("Dates from subtasks: no start to {end}", { end });
+    return end ? t("Dates from subtasks: {start} to {end}", { start, end }) : t("Dates from subtasks: {start} to no end", { start });
   }
 
   /** What an unreadable field says in the note, or undefined if the field is fine. */
@@ -233,7 +239,7 @@
       const now = session.find(link);
       if (completeChildren === undefined || closed) return;
       if (!now) {
-        new Notice("That subtask has changed in the note. Try again.");
+        new Notice(t("That subtask has changed in the note. Try again."));
         return;
       }
       const task = session.ref(now);
@@ -301,12 +307,12 @@
   {#if raw !== undefined}
     <p class="hint warning">
       {#if draft.removed.includes(key)}
-        “{raw}” will be removed when you save.
-        <button type="button" onclick={() => (draft.removed = draft.removed.filter((k) => k !== key))}>Keep</button>
+        {t("“{value}” will be removed when you save.", { value: raw })}
+        <button type="button" onclick={() => (draft.removed = draft.removed.filter((k) => k !== key))}>{t("Keep")}</button>
       {:else}
-        The note says “{raw}”, which can’t be read. It stays as it is unless you change this field.
+        {t("The note says “{value}”, which can’t be read. It stays as it is unless you change this field.", { value: raw })}
         {#if removable}
-          <button type="button" onclick={() => draft.removed.push(key)}>Remove</button>
+          <button type="button" onclick={() => draft.removed.push(key)}>{t("Remove")}</button>
         {/if}
       {/if}
     </p>
@@ -325,7 +331,7 @@
     type="button"
     class="clickable-icon"
     data-action={action}
-    aria-label={`${label}: ${row.node.task.parsed.title}`}
+    aria-label={label}
     {disabled}
     onclick={() => act(row, action, true)}
     {@attach icon(name)}
@@ -334,13 +340,13 @@
 
 <div bind:this={root}>
   {#if warnings.length}
-    <ul class="warnings" aria-label="Warnings">
+    <ul class="warnings" aria-label={t("Warnings")}>
       {#each warnings as warning, i (i)}<li>{warning.message}</li>{/each}
     </ul>
   {/if}
 
   <div class="tabs" role="tablist">
-    {#each [["details", "Details"], ["subtasks", `Subtasks (${rollup.childDone}/${rollup.childTotal})`]] as const as [key, name] (key)}
+    {#each [["details", t("Details")], ["subtasks", t("Subtasks ({done}/{total})", { done: rollup.childDone, total: rollup.childTotal })]] as const as [key, name] (key)}
       <button
         type="button"
         role="tab"
@@ -366,7 +372,7 @@
     >
       <fieldset disabled={busy}>
         <div class="field">
-          <label for={`${uid}-text`}>Text</label>
+          <label for={`${uid}-text`}>{t("Text")}</label>
           <textarea
             id={`${uid}-text`}
             rows="2"
@@ -385,13 +391,13 @@
 
         <div class="grid">
           <div class="field">
-            <label for={`${uid}-status`}>Status</label>
+            <label for={`${uid}-status`}>{t("Status")}</label>
             <select id={`${uid}-status`} class="dropdown" bind:value={draft.status}>
               {#each STATUSES as [value, name] (value)}<option {value}>{name}</option>{/each}
             </select>
           </div>
           <div class="field">
-            <label for={`${uid}-priority`}>Priority</label>
+            <label for={`${uid}-priority`}>{t("Priority")}</label>
             <select id={`${uid}-priority`} class="dropdown" bind:value={draft.priority}>
               {#each PRIORITIES as [value, name] (value)}<option {value}>{name}</option>{/each}
             </select>
@@ -406,14 +412,14 @@
           {/each}
         </div>
         {#if draft.start && draft.end && draft.end < draft.start}
-          <p class="hint warning">The end date is before the start date.</p>
+          <p class="hint warning">{t("The end date is before the start date.")}</p>
         {/if}
         {#if rollup.datesRolledUp}
-          <p class="hint">Dates from subtasks: {rollup.start ?? "no start"} to {rollup.end ?? "no end"}</p>
+          <p class="hint">{subtaskDates(rollup.start, rollup.end)}</p>
         {/if}
 
         <div class="field">
-          <label for={`${uid}-progress`}>Progress</label>
+          <label for={`${uid}-progress`}>{t("Progress")}</label>
           <div class="line">
             <input
               id={`${uid}-progress`}
@@ -423,26 +429,26 @@
               max="100"
               step="1"
               value={draft.progress ?? 0}
-              aria-valuetext={draft.progress === null ? "Not set" : `${draft.progress}%`}
+              aria-valuetext={draft.progress === null ? t("Not set") : `${draft.progress}%`}
               oninput={(event) => (draft.progress = event.currentTarget.valueAsNumber)}
             />
-            <span class="value">{draft.progress === null ? "Not set" : `${draft.progress}%`}</span>
+            <span class="value">{draft.progress === null ? t("Not set") : `${draft.progress}%`}</span>
             <button type="button" onclick={() => (draft.progress = draft.progress === null ? 0 : null)}>
-              {draft.progress === null ? "Set" : "Clear"}
+              {draft.progress === null ? t("Set") : t("Clear")}
             </button>
           </div>
           {#if rollup.progressRolledUp && rollup.progress !== undefined}
-            <p class="hint">Rolled up from subtasks: {Math.round(rollup.progress)}%</p>
+            <p class="hint">{t("Rolled up from subtasks: {percent}%", { percent: Math.round(rollup.progress) })}</p>
           {/if}
           {@render hint("progress")}
         </div>
 
         <div class="field">
-          <label for={`${uid}-people`}>People</label>
+          <label for={`${uid}-people`}>{t("People")}</label>
           <input
             id={`${uid}-people`}
             type="text"
-            placeholder="Ravi, Ana"
+            placeholder={t("Ravi, Ana")}
             autocomplete="off"
             list={`${uid}-names`}
             bind:value={draft.people}
@@ -455,12 +461,12 @@
 
         <div class="grid">
           <div class="field">
-            <label for={`${uid}-hours`}>Hours</label>
+            <label for={`${uid}-hours`}>{t("Hours")}</label>
             <input id={`${uid}-hours`} type="number" inputmode="decimal" min="0" step="any" bind:value={draft.hours} />
             {@render hint("hours")}
           </div>
           <div class="field">
-            <label for={`${uid}-hours-per-day`}>Hours per day</label>
+            <label for={`${uid}-hours-per-day`}>{t("Hours per day")}</label>
             <input
               id={`${uid}-hours-per-day`}
               type="number"
@@ -474,43 +480,43 @@
         </div>
 
         <div class="field">
-          <label class="line check"><input type="checkbox" bind:checked={draft.starred} /> Starred</label>
+          <label class="line check"><input type="checkbox" bind:checked={draft.starred} /> {t("Starred")}</label>
           {@render hint("starred")}
         </div>
 
         <div class="field" role="group" aria-labelledby={`${uid}-parent`}>
-          <span class="name" id={`${uid}-parent`}>Parent</span>
+          <span class="name" id={`${uid}-parent`}>{t("Parent")}</span>
           {#if nestedIn}
             <p class="hint">
-              Nested under “{nestedIn.task.parsed.title}”. Outdent the task to change its parent.
+              {t("Nested under “{task}”. Outdent the task to change its parent.", { task: nestedIn.task.parsed.title })}
             </p>
           {/if}
           <div class="line wrap">
             {#if draft.parent}
-              {@render chip(draft.parent, "Remove parent link", () => (draft.parent = null))}
+              {@render chip(draft.parent, t("Remove parent link"), () => (draft.parent = null))}
             {/if}
             {#if !nestedIn}
-              <button type="button" onclick={pickParent}>{draft.parent ? "Change parent" : "Choose parent"}</button>
+              <button type="button" onclick={pickParent}>{draft.parent ? t("Change parent") : t("Choose parent")}</button>
             {/if}
           </div>
           {@render hint("parent")}
         </div>
 
         <div class="field" role="group" aria-labelledby={`${uid}-depends`}>
-          <span class="name" id={`${uid}-depends`}>Depends on</span>
+          <span class="name" id={`${uid}-depends`}>{t("Depends on")}</span>
           <div class="line wrap">
             {#each draft.dependsOn as link (linkKey(link))}
-              {@render chip(link, `Remove dependency: ${linkName(link)}`, () => {
+              {@render chip(link, t("Remove dependency: {task}", { task: linkName(link) }), () => {
                 draft.dependsOn = draft.dependsOn.filter((d) => linkKey(d) !== linkKey(link));
               })}
             {/each}
-            <button type="button" onclick={pickDependency}>Add dependency</button>
+            <button type="button" onclick={pickDependency}>{t("Add dependency")}</button>
           </div>
           {@render hint("dependsOn")}
         </div>
 
         <dl>
-          <div><dt>ID</dt><dd>{parsed.fields.id ?? "None yet"}</dd></div>
+          <div><dt>{t("ID")}</dt><dd>{parsed.fields.id ?? t("None yet")}</dd></div>
           {#each STAMPS as [key, name] (key)}
             {#if parsed.fields[key]}<div><dt>{name}</dt><dd>{parsed.fields[key]}</dd></div>{/if}
           {/each}
@@ -544,7 +550,7 @@
                 type="checkbox"
                 class="task-list-item-checkbox"
                 data-task={task.statusChar}
-                aria-label={`Done: ${task.title}`}
+                aria-label={t("Done: {task}", { task: task.title })}
                 checked={task.status === "done"}
                 onclick={(event) => {
                   // The box follows the note, not the click: the edit may be refused or cancelled.
@@ -553,44 +559,49 @@
                 }}
               />
               <span class={["title", { closed: task.status === "done" || task.status === "cancelled" }]}>
-                {task.title || "Untitled task"}
-                {#if row.linked}<span class="hint">linked</span>{/if}
+                {task.title || t("Untitled task")}
+                {#if row.linked}<span class="hint">{t("linked")}</span>{/if}
               </span>
               <span class="controls">
-                {@render control(row, "up", "arrow-up", "Move up", row.linked || row.first)}
-                {@render control(row, "down", "arrow-down", "Move down", row.linked || row.last)}
-                {@render control(row, "outdent", "arrow-left", row.linked ? "Remove parent link" : "Outdent", false)}
-                {@render control(row, "indent", "arrow-right", "Indent", row.linked || row.first)}
+                {@render control(row, "up", "arrow-up", t("Move up: {task}", { task: task.title }), row.linked || row.first)}
+                {@render control(row, "down", "arrow-down", t("Move down: {task}", { task: task.title }), row.linked || row.last)}
+                {@render control(
+                  row,
+                  "outdent",
+                  "arrow-left",
+                  row.linked ? t("Remove parent link: {task}", { task: task.title }) : t("Outdent: {task}", { task: task.title }),
+                  false,
+                )}
+                {@render control(row, "indent", "arrow-right", t("Indent: {task}", { task: task.title }), row.linked || row.first)}
               </span>
             </li>
           {/each}
         </ul>
       {:else}
-        <p class="hint">No subtasks yet.</p>
+        <p class="hint">{t("No subtasks yet.")}</p>
       {/if}
       <form class="line" onsubmit={addSubtask}>
         <input
           type="text"
-          aria-label="New subtask"
-          placeholder="New subtask"
+          aria-label={t("New subtask")}
+          placeholder={t("New subtask")}
           bind:this={addInput}
           bind:value={newSubtask}
         />
-        <button type="submit" disabled={!newSubtask.trim()}>Add</button>
+        <button type="submit" disabled={!newSubtask.trim()}>{t("Add")}</button>
       </form>
       <p class="hint">
-        Subtask changes are written straight away.
+        {t("Subtask changes are written straight away.")}
         {#if rows.length}
-          On a selected row, Tab and Shift+Tab indent and outdent, Alt+arrows move it, Space ticks it, and the arrow keys
-          go to other rows.
+          {t("On a selected row, Tab and Shift+Tab indent and outdent, Alt+arrows move it, Space ticks it, and the arrow keys go to other rows.")}
         {/if}
       </p>
     </fieldset>
   </div>
 
   <div class="footer">
-    <button type="button" onclick={close}>Cancel</button>
-    <button type="submit" form={`${uid}-form`} class="mod-cta" disabled={busy}>Save</button>
+    <button type="button" onclick={close}>{t("Cancel")}</button>
+    <button type="submit" form={`${uid}-form`} class="mod-cta" disabled={busy}>{t("Save")}</button>
   </div>
 </div>
 

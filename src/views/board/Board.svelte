@@ -2,12 +2,13 @@
   import { Menu, Platform } from "obsidian";
   import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { setKeyboardDragTrigger } from "svelte-dnd-action";
+  import { setAriaStrings, setKeyboardDragTrigger } from "svelte-dnd-action";
   import { buildBoard, dropOn } from "../../lib/board";
   import type { BoardCell, BoardFilter } from "../../lib/boardTypes";
+  import { t } from "../../lib/i18n";
   import { todayIso } from "../../planner";
   import Cell from "./Cell.svelte";
-  import { type DragEvents, type Item, neighbour, type Place, placeKey } from "./drag";
+  import { ANNOUNCEMENTS, type DragEvents, type Item, neighbour, type Place, placeKey } from "./drag";
   import { isFiltered, withoutFilters } from "./filter";
   import { TaskIds } from "./identity";
   import Toolbar from "./Toolbar.svelte";
@@ -20,6 +21,7 @@
 
   // Enter opens a card, so only Space picks it up.
   setKeyboardDragTrigger("space");
+  setAriaStrings(ANNOUNCEMENTS);
 
   let filter = $state.raw(untrack(() => initial));
   const ids = new TaskIds();
@@ -230,13 +232,13 @@
       const { path } = project;
       const { line, parsed } = node.task;
       const menu = new Menu();
-      menu.addItem((item) => item.setTitle("Edit").setIcon("pencil").onClick(() => actions.edit(path, node)));
+      menu.addItem((item) => item.setTitle(t("Edit")).setIcon("pencil").onClick(() => actions.edit(path, node)));
       menu.addItem((item) =>
-        item.setTitle("Show in note").setIcon("file-text").onClick(() => void actions.jump(path, node)),
+        item.setTitle(t("Show in note")).setIcon("file-text").onClick(() => void actions.jump(path, node)),
       );
       menu.addItem((item) =>
         item
-          .setTitle("Add subtask")
+          .setTitle(t("Add subtask"))
           .setIcon("plus")
           .onClick(() => {
             const task = ids.of(project, node);
@@ -247,8 +249,15 @@
       );
       menu.addItem((item) =>
         project.subProjects.has(line)
-          ? item.setTitle("Merge sub-project back").setIcon("fold-vertical").onClick(() => void actions.mergeBack(path, line))
-          : item.setTitle("Promote to sub-project").setIcon("folder-symlink").onClick(() => void actions.promote(path, line)),
+          ? item.setTitle(t("Merge sub-project back")).setIcon("fold-vertical").onClick(() => void actions.mergeBack(path, line))
+          : item.setTitle(t("Promote to sub-project")).setIcon("folder-symlink").onClick(() => void actions.promote(path, line)),
+      );
+      const hasCompanion = actions.companionOf(path, node) !== null;
+      menu.addItem((item) =>
+        item
+          .setTitle(hasCompanion ? t("Open companion note") : t("Create companion note"))
+          .setIcon("notebook-pen")
+          .onClick(() => void actions.companion(path, node)),
       );
       menu.addSeparator();
       for (const [status, name] of STATUSES) {
@@ -266,6 +275,12 @@
     },
   };
 
+  // The example is code, so the sentence is cut in two around it.
+  const [beforeExample = "", afterExample = ""] = t(
+    "Run the command “{command}” to create one, or add a line like {example} to a note.",
+    { command: t("New project") },
+  ).split("{example}");
+
   const itemsOf = (cell: BoardCell, place: Place): Item[] =>
     cell.cards.map((card) => {
       const task = ids.of(card.project, card.node);
@@ -279,14 +294,14 @@
 
   {#if !data.projects.length}
     <div class="empty">
-      <p class="empty-title">No projects yet</p>
-      <p>Run the command “New project” to create one, or add a line like <code>project:: my-project</code> to a note.</p>
+      <p class="empty-title">{t("No projects yet")}</p>
+      <p>{beforeExample}<code>project:: my-project</code>{afterExample}</p>
     </div>
   {:else}
     {#if !board.total && isFiltered(filter)}
       <div class="none" role="status">
-        <span>No cards match the filters.</span>
-        <button type="button" onclick={() => changeFilter(withoutFilters(filter))}>Clear filters</button>
+        <span>{t("No cards match the filters.")}</span>
+        <button type="button" onclick={() => changeFilter(withoutFilters(filter))}>{t("Clear filters")}</button>
       </div>
     {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->

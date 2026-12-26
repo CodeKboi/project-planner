@@ -1,5 +1,6 @@
 <!-- A task's text, with links and tags that work. -->
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { type Token, tokenise } from "./inline";
   import type { BoardUi } from "./ui";
 
@@ -22,7 +23,7 @@
     {:else if token.kind === "tag"}<a
         href={token.text}
         class="tag"
-        aria-label={`Show only ${token.text}`}
+        aria-label={t("Show only {tag}", { tag: token.text })}
         onclick={(event) => {
           event.preventDefault();
           event.stopPropagation();

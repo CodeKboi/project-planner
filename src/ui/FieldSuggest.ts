@@ -9,6 +9,7 @@ import {
   type Plugin,
   type TFile,
 } from "obsidian";
+import { t } from "../lib/i18n";
 import { parseNote } from "../lib/parser";
 import { setFields } from "../lib/serializer";
 import { isInCodeBlock, suggest, type Suggestion } from "../lib/suggest";
@@ -137,7 +138,7 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
     settings.tasksNoticeShown = true;
     void this.saveSettings();
     new Notice(
-      "The Tasks plugin has its own pop-up for dates. To see only one menu at a time, turn off auto-suggest in the settings of the Tasks plugin.",
+      t("The Tasks plugin has its own pop-up for dates. To see only one menu at a time, turn off auto-suggest in the settings of the Tasks plugin."),
       10_000,
     );
   }

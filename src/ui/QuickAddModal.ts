@@ -1,8 +1,9 @@
 import { type App, DropdownComponent, Modal, Notice, Setting } from "obsidian";
+import { t } from "../lib/i18n";
 import type { FieldEdits, PlannerApi } from "../lib/types";
 import { formButtons, labelled } from "./prompts";
 
-const DATES = { start: "Start", end: "End", due: "Due" } as const;
+const DATES = { start: t("Start"), end: t("End"), due: t("Due") };
 /** Option value for no section. Other options are `#` plus the title, so no title can clash with it. */
 const NO_SECTION = "";
 
@@ -21,27 +22,27 @@ export class QuickAddModal extends Modal {
   onOpen(): void {
     const { store } = this.api;
     if (!store.projects().length) {
-      new Notice("There are no projects yet. Create one first.");
+      new Notice(t("There are no projects yet. Create one first."));
       this.close();
       return;
     }
-    this.setTitle("Add task to project");
+    this.setTitle(t("Add task to project"));
     const form = this.contentEl.createEl("form");
 
     const textRow = new Setting(form);
     let text!: HTMLInputElement;
     textRow.addText((component) => {
-      text = component.setPlaceholder("What needs doing?").inputEl;
+      text = component.setPlaceholder(t("What needs doing?")).inputEl;
       component.onChange(() => textRow.setErrorMessage(null));
     });
-    labelled(textRow, "Task", text);
+    labelled(textRow, t("Task"), text);
 
     let project!: DropdownComponent;
     let section!: DropdownComponent;
     const projectRow = new Setting(form).addDropdown((component) => (project = component));
-    labelled(projectRow, "Project", project.selectEl);
+    labelled(projectRow, t("Project"), project.selectEl);
     const sectionRow = new Setting(form).addDropdown((component) => (section = component));
-    labelled(sectionRow, "Section", section.selectEl);
+    labelled(sectionRow, t("Section"), section.selectEl);
 
     const fill = (component: DropdownComponent, options: [value: string, label: string][], wanted: string): void => {
       component.selectEl.empty();
@@ -51,7 +52,7 @@ export class QuickAddModal extends Modal {
     const fillSections = (): void => {
       const titles = new Set(store.getProject(project.getValue())?.note.sections.map((s) => s.title));
       const options = [...titles].map((title): [string, string] => [`#${title}`, title]);
-      fill(section, [[NO_SECTION, "No section"], ...options], section.getValue());
+      fill(section, [[NO_SECTION, t("No section")], ...options], section.getValue());
     };
     const fillProjects = (wanted: string): void => {
       fill(project, store.projects().map((p) => [p.path, p.name]), wanted);
@@ -67,13 +68,13 @@ export class QuickAddModal extends Modal {
       labelled(setting, name, input);
       return { key: key as keyof typeof DATES, input };
     });
-    formButtons(form, "Add task", () => this.close());
+    formButtons(form, t("Add task"), () => this.close());
 
     const submit = async (): Promise<void> => {
       if (this.busy) return;
       const title = text.value.trim();
       if (!title) {
-        textRow.setErrorMessage("Enter some text for the task.");
+        textRow.setErrorMessage(t("Enter some text for the task."));
         text.focus();
         return;
       }

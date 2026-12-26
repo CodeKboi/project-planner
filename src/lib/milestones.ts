@@ -1,4 +1,5 @@
 import { isIsoDate } from "./dates";
+import { t } from "./i18n";
 import type { Milestone } from "./types";
 
 export interface FoundMilestone extends Milestone {
@@ -54,7 +55,7 @@ export function findMilestones(lines: string[]): FoundMilestone[] {
     if (date?.scalar === undefined || !isIsoDate(date.scalar)) return;
     const line = lineAt(date.from);
     found.push({
-      name: map?.get("name")?.scalar?.trim() || "Milestone",
+      name: map?.get("name")?.scalar?.trim() || t("Milestone"),
       date: date.scalar, line, raw: lines[line] ?? "", column: date.from - (starts[line] ?? 0),
     });
   };
