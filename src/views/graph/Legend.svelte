@@ -31,6 +31,10 @@
     font-size: var(--font-ui-smaller);
     list-style: none;
   }
+  /* Room for Obsidian's floating bar, unless the details are below this. */
+  :global(.is-phone .project-planner-graph:not(:has(.details))) .legend {
+    padding-bottom: calc(var(--size-4-2) + var(--navbar-height, 0px) + var(--navbar-bottom-offset, 0px));
+  }
   .legend li {
     display: flex;
     align-items: center;

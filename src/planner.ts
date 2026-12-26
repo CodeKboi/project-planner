@@ -1,6 +1,6 @@
 import { type App, type CachedMetadata, debounce, MarkdownView, moment, normalizePath, Notice, type Plugin, TFile } from "obsidian";
 import { plural, t } from "./lib/i18n";
-import { parseLine } from "./lib/parser";
+import { parseLine, parseProjectMeta } from "./lib/parser";
 import { subtree } from "./lib/tree";
 import { changedOn, trackActivity } from "./store/activity";
 import type { EditResult, Intent, IsoDate, ListItemRef, PlannerApi, Project, Shift, Status, Task, TaskNode, TaskRef } from "./lib/types";
@@ -21,6 +21,8 @@ export class Planner implements PlannerApi {
   private readonly writer: Writer;
   /** Text of our last write per note, to tell our own changes from the user's. */
   private readonly written = new Map<string, string | null>();
+  /** Projects as last saved, while the store shows what is being typed. */
+  private readonly saved = new Map<string, Project>();
   private queue: Promise<unknown> = Promise.resolve();
   /** Resolves when every note has been read once, so that a project that is still missing doesn't exist. */
   readonly ready: Promise<void>;
@@ -62,12 +64,21 @@ export class Planner implements PlannerApi {
 
     const { vault, metadataCache, workspace } = this.app;
     plugin.registerEvent(metadataCache.on("changed", (file, text, cache) => void this.changed(file, text, cache)));
+    // Obsidian saves a note 2 seconds after typing, which is long to wait beside an open view.
+    const preview = debounce((path: string, text: string) => this.preview(path, text), 300, true);
+    plugin.register(() => preview.cancel());
+    plugin.registerEvent(
+      workspace.on("editor-change", (editor, { file }) => {
+        if (file && this.store.getProject(file.path)) preview(file.path, editor.getValue());
+      }),
+    );
     const follow = () => this.followActive();
     plugin.registerEvent(workspace.on("file-open", follow));
     plugin.registerEvent(workspace.on("active-leaf-change", follow));
     plugin.registerEvent(
       vault.on("delete", (file) => {
         this.texts.delete(file.path);
+        this.saved.delete(file.path);
         this.store.remove(file.path);
       }),
     );
@@ -79,6 +90,7 @@ export class Planner implements PlannerApi {
           activity[file.path] = log;
           delete activity[oldPath];
         }
+        this.saved.delete(oldPath);
         this.store.rename(oldPath, file.path);
         this.writer.renamed(oldPath, file.path);
       }),
@@ -276,13 +288,28 @@ export class Planner implements PlannerApi {
     const file = this.app.vault.getFileByPath(path);
     if (!file) return;
     const text = await this.app.vault.read(file);
-    if (this.texts.get(path) === text) return;
-    const before = this.store.getProject(path);
+    if (this.texts.get(path) === text && !this.saved.has(path)) return;
+    const before = this.lastSaved(path);
     this.index(path, text);
     if (this.isWorkedIn(path)) await this.editedByHand(before, this.store.getProject(path), queued);
   }
 
+  /** Shows typed text in the views before it is saved. What follows from it, such as ticking a parent, waits for that. */
+  private preview(path: string, text: string): void {
+    const current = this.store.getProject(path);
+    if (!current || (this.texts.get(path) === text && !this.saved.has(path))) return;
+    // A half-typed project ID could be that of another project.
+    const meta = parseProjectMeta(text);
+    if (meta?.id !== current.meta.id || meta.parentProject !== current.meta.parentProject) return;
+    if (!this.saved.has(path)) this.saved.set(path, current);
+    this.store.update(path, text);
+  }
+  private lastSaved(path: string): Project | undefined {
+    return this.saved.get(path) ?? this.store.getProject(path);
+  }
+
   private index(path: string, text: string, items?: ListItemRef[]): void {
+    this.saved.delete(path);
     this.store.update(path, text, items);
     if (this.store.getProject(path)) this.texts.set(path, text);
     else this.texts.delete(path);
@@ -313,7 +340,7 @@ export class Planner implements PlannerApi {
     // After two quick changes, the first can be reported when the second is already written.
     if (written !== undefined && written !== text && (await this.app.vault.read(file)) !== text) return;
     this.written.delete(path);
-    const before = this.store.getProject(path);
+    const before = this.lastSaved(path);
     this.index(path, text, listItems(cache));
     // Only for the note being worked in: a change synced from elsewhere was handled there.
     if (written !== text && this.isWorkedIn(path)) await this.editedByHand(before, this.store.getProject(path));

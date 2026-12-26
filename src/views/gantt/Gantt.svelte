@@ -1118,7 +1118,7 @@
           {#each cells.top as { start, end, label } (start)}
             <line class="tick" x1={xOf(start)} x2={xOf(start)} y1="0" y2={HEADER / 2} />
             <!-- Stays in view while any of its period does. -->
-            <text class="top" x={Math.max(xOf(start), Math.min(scrollLeft, xOf(end) - measure(label) - 12)) + 6} y={HEADER / 4} dy=".36em">{label}</text>
+            <text class="top" x={Math.max((start - extent.start) * px, Math.min(scrollLeft, (end - extent.start) * px - measure(label) - 12)) + 6} y={HEADER / 4} dy=".36em">{label}</text>
           {/each}
           {#each cells.bottom as { start, end, label } (start)}
             {const [x1, x2] = $derived([xOf(start), xOf(end)])}
@@ -1148,7 +1148,7 @@
                 moving={drag?.kind === "row" && drag.key === row.key}
                 grip={touch && row.key === active && row.kind === "task" && view.groupBy === "project" && canReorder(rows, row)}
                 mixed={view.groupBy !== "project" && data.shown.length > 1}
-                shortcuts={shortcutsOf(row)}
+                shortcuts={Platform.isPhone || listWidth < 220 ? [] : shortcutsOf(row)}
                 tick={() => {
                   if (row.kind === "task") complete(row);
                 }}

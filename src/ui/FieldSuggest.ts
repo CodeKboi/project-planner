@@ -7,6 +7,7 @@ import {
   type EditorSuggestContext,
   type EditorSuggestTriggerInfo,
   type Plugin,
+  Platform,
   type TFile,
 } from "obsidian";
 import { t } from "../lib/i18n";
@@ -73,7 +74,9 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
   renderSuggestion({ label, detail }: Suggestion, el: HTMLElement): void {
     el.addClass("mod-complex");
     el.createDiv("suggestion-content").createDiv({ cls: "suggestion-title", text: label });
-    if (detail) el.createDiv("suggestion-aux").createSpan({ cls: "suggestion-flair", text: detail });
+    // Next to it, a phone's narrow pop-up would break the words.
+    if (detail && Platform.isPhone) el.querySelector(".suggestion-content")?.createDiv({ cls: "suggestion-note", text: detail });
+    else if (detail) el.createDiv("suggestion-aux").createSpan({ cls: "suggestion-flair", text: detail });
   }
 
   selectSuggestion(picked: Suggestion): void {

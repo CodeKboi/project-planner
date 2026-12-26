@@ -258,7 +258,7 @@
   .chip span {
     display: inline-flex;
   }
-  .note {
+  .chip.note {
     height: auto;
     padding: 0;
     background: none;
@@ -301,6 +301,9 @@
     font-variant-numeric: tabular-nums;
     color: inherit;
   }
+  :global(.is-mobile) .note {
+    min-height: 32px;
+  }
   .subtasks:hover {
     background: var(--background-modifier-hover);
     color: var(--text-normal);
@@ -308,19 +311,19 @@
   .chevron.open {
     transform: rotate(180deg);
   }
-  :global(.board.touch) .edit {
+  :global(.is-mobile) .edit {
     opacity: 1;
   }
-  :global(.board.touch) .task-card {
+  :global(.is-mobile) .task-card {
     padding: var(--size-4-3);
   }
-  :global(.board.touch) .subtasks,
-  :global(.board.touch) .small {
+  :global(.is-mobile) .subtasks,
+  :global(.is-mobile) .small {
     min-width: 36px;
     min-height: 32px;
     justify-content: center;
   }
-  :global(.board.touch) .small {
+  :global(.is-mobile) .small {
     margin: -6px -6px -6px 0;
   }
 </style>

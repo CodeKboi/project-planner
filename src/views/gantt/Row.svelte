@@ -203,6 +203,10 @@
     color: var(--text-muted);
     touch-action: none;
   }
+  :global(.gantt.touch) .shortcuts button {
+    min-width: 36px;
+    min-height: 36px;
+  }
   :global(.gantt.touch) .chevron {
     width: 30px;
   }

@@ -335,6 +335,7 @@
               {const place = $derived({ column: cell.column.key, lane: key })}
               <Cell
                 {ui}
+                crowded={board.total > 100}
                 {cell}
                 {place}
                 {limit}
@@ -377,6 +378,10 @@
     overflow: auto;
     padding: 0 var(--size-4-3) var(--size-4-3);
     overscroll-behavior: contain;
+  }
+  /* Room for Obsidian's floating bar below the last cards. */
+  :global(.is-phone) .scroller {
+    padding-bottom: calc(var(--size-4-3) + var(--navbar-height, 0px) + var(--navbar-bottom-offset, 0px));
   }
   .grid {
     display: grid;

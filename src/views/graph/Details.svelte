@@ -505,6 +505,9 @@
     outline: none;
     overscroll-behavior: contain;
   }
+  :global(.is-phone) .details {
+    padding-bottom: calc(var(--size-4-3) + var(--navbar-height, 0px) + var(--navbar-bottom-offset, 0px));
+  }
   .details:focus-visible {
     box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
   }

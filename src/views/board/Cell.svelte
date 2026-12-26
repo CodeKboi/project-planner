@@ -30,13 +30,15 @@
     refused: boolean;
     /** Nothing can be put here, as in Overdue. */
     fixed: boolean;
+    /** So many cards on the board that sliding them aside stutters. */
+    crowded: boolean;
   }
   const {
-    ui, cell, place, items, limit, drags, projects, filter, context, type, label, labelledby, dragging, keyboard, refused, fixed,
+    ui, cell, place, items, limit, drags, projects, filter, context, type, label, labelledby, dragging, keyboard, refused, fixed, crowded,
   }: Props = $props();
 
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const flipDurationMs = still ? 0 : 120;
+  const flipDurationMs = $derived(still || crowded ? 0 : 120);
 
   let more = $state(0);
   const shown = $derived(limit + more);

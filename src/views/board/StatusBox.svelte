@@ -26,6 +26,16 @@
     flex: none;
     margin: 0;
   }
+  /* A finger needs more room than the box. */
+  :global(.is-mobile) .box {
+    position: relative;
+    overflow: visible;
+  }
+  :global(.is-mobile) .box::before {
+    content: "";
+    position: absolute;
+    inset: -10px -8px;
+  }
   .box.in-progress {
     border-color: var(--interactive-accent);
     background: linear-gradient(to right, var(--interactive-accent) 50%, transparent 50%);
