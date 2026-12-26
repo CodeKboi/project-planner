@@ -310,7 +310,8 @@ export function parseProjectMeta(text: string): ProjectMeta | null {
   const values = new Map<string, string>();
   for (const line of lines.slice(1, Math.max(frontmatterEnd(lines) - 1, 1))) {
     const match = /^(project|project_name|project_color|project_status|parent_project):\s(.*?)\r?$/.exec(line);
-    const value = match?.[2]?.trim().replace(/^(["'])(.*)\1$/, "$2");
+    // A comment ends the value, but a colour without quotes may start with #.
+    const value = match?.[2]?.trim().replace(/^(?:(["'])(.*)\1|([^"'#].*?))(?:\s+#.*)?$/, "$2$3");
     if (match?.[1] && value && !values.has(match[1])) values.set(match[1], value);
   }
 

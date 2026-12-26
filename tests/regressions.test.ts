@@ -285,3 +285,11 @@ describe("progress of 100", () => {
     expect(filled("- [ ] b", "- [ ] a 📊 100\n- [ ] b")).toEqual([]);
   });
 });
+
+it("reads properties with a comment behind them", () => {
+  const meta = (value: string) => parseProjectMeta(`---\nproject: a # mine\nproject_name: ${value}\n---\n`);
+  expect(meta("Tea # green")).toMatchObject({ id: "a", name: "Tea" });
+  expect(meta('"Tea # green" # x')).toMatchObject({ name: "Tea # green" });
+  expect(meta("#4a9")).toMatchObject({ name: "#4a9" });
+  expect(meta("C#4 plan")).toMatchObject({ name: "C#4 plan" });
+});
