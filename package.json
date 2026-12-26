@@ -28,6 +28,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
+    "cytoscape": "^3.35.1",
     "svelte-dnd-action": "^0.9.82"
   }
 }

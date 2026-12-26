@@ -1,10 +1,10 @@
 import { type App, MarkdownView, Notice } from "obsidian";
 import type { Drop } from "./lib/boardTypes";
 import { makeProjectId } from "./lib/ids";
-import type { Destination, Intent, NewTask, Status, TaskChange, TaskNode, TaskRef } from "./lib/types";
+import type { Destination, FieldEdits, Intent, NewTask, Status, TaskChange, TaskNode, TaskRef } from "./lib/types";
 import type { Planner } from "./planner";
-import { EditTaskModal } from "./ui/EditTaskModal";
-import { confirm, confirmChildren, promptText } from "./ui/prompts";
+import { candidates, EditTaskModal } from "./ui/EditTaskModal";
+import { confirm, confirmChildren, pickOption, promptText } from "./ui/prompts";
 import { linksCutByMove, textLostByMerge } from "./writer/transfer";
 
 /**
@@ -15,6 +15,8 @@ export class Actions {
   constructor(
     readonly app: App,
     readonly planner: Planner,
+    /** Resolves to whether a new build was found and is being loaded. */
+    private readonly reloadIfReplaced: () => Promise<boolean>,
   ) {}
 
   /** The freshest reference to a task from the store. */
@@ -36,6 +38,37 @@ export class Actions {
 
   setText(path: string, node: TaskNode, text: string): Promise<boolean> {
     return this.send({ type: "edit", task: this.ref(path, node), text });
+  }
+
+  setFields(path: string, node: TaskNode, fields: FieldEdits): Promise<boolean> {
+    return this.send({ type: "edit", task: this.ref(path, node), fields });
+  }
+
+  /** Lets the user choose a task for `node` to wait on, leaving out those that would make a circle. */
+  async pickDependency(path: string, node: TaskNode): Promise<boolean> {
+    const project = this.planner.store.getProject(path);
+    if (!project) return false;
+    const options = candidates(project, node, "blocker")
+      .filter((other) => !node.blockers.includes(other))
+      .map((other) => ({ value: other, label: [other.task.parsed.title || "Untitled task", other.task.section].filter(Boolean).join(" · ") }));
+    if (!options.length) {
+      new Notice("There is no other task it could wait on.");
+      return false;
+    }
+    const on = await pickOption(this.app, options, "Search for a task to wait for");
+    return on ? this.send({ type: "addDependency", task: this.ref(path, node), on: this.ref(path, on) }) : false;
+  }
+
+  removeDependency(path: string, node: TaskNode, id: string): Promise<boolean> {
+    return this.send({ type: "removeDependency", task: this.ref(path, node), id });
+  }
+
+  /** Reads every note again, or loads the plugin anew if its files were replaced since it started. */
+  async refresh(): Promise<void> {
+    if (await this.reloadIfReplaced()) return;
+    await this.planner.indexAll();
+    const count = this.planner.store.projects().length;
+    new Notice(`Read ${count} ${count === 1 ? "project" : "projects"} again.`);
   }
 
   /** Applies a drop. Asks about open subtasks, and lists the dependencies a move to another project cuts. */

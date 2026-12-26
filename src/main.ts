@@ -1,4 +1,4 @@
-import { Plugin } from "obsidian";
+import { Notice, Plugin } from "obsidian";
 import { Actions } from "./actions";
 import { openBoard, registerCommands } from "./commands";
 import { Planner } from "./planner";
@@ -16,12 +16,13 @@ export default class ProjectPlannerPlugin extends Plugin {
     const save = () => this.saveData(this.settings);
 
     const planner = new Planner(this, settings);
-    const actions = new Actions(this.app, planner);
+    const actions = new Actions(this.app, planner, await this.watchForNewBuild());
     registerCommands(this, actions, settings);
     this.registerEditorSuggest(new FieldSuggest(this, planner.store, settings, save));
     this.registerView(BOARD_VIEW, (leaf) => new BoardView(leaf, actions, settings, save));
     this.registerHoverLinkSource(BOARD_VIEW, { display: "Board", defaultMod: true });
     this.addRibbonIcon("square-kanban", "Open board", () => void openBoard(this.app, planner));
+    this.addCommand({ id: "refresh", name: "Refresh", callback: () => void actions.refresh() });
     this.addCommand({ id: "open-board", name: "Open board", callback: () => void openBoard(this.app, planner) });
     this.addSettingTab(
       new SettingsTab(this.app, this, settings, async () => {
@@ -33,9 +34,25 @@ export default class ProjectPlannerPlugin extends Plugin {
     );
   }
 
+  /** Obsidian keeps running the code it loaded, even after a new build has replaced the file. */
+  private async watchForNewBuild(): Promise<() => Promise<boolean>> {
+    const { adapter } = this.app.vault;
+    const { id, dir } = this.manifest;
+    const buildTime = async () => (dir ? (await adapter.stat(`${dir}/main.js`))?.mtime : undefined);
+    const loaded = await buildTime();
+    return async () => {
+      if ((await buildTime()) === loaded) return false;
+      // Not in the published types, but it is what the switch in the settings does.
+      const { plugins } = this.app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<boolean> } };
+      await plugins.disablePlugin(id);
+      if (await plugins.enablePlugin(id)) new Notice("Project Planner was updated to the latest build.");
+      return true;
+    };
+  }
+
   private async loadSettings(): Promise<void> {
     const saved = ((await this.loadData()) ?? {}) as Partial<PlannerSettings>;
     const syntax = { ...DEFAULT_SETTINGS.syntax, ...saved.syntax };
-    this.settings = { ...DEFAULT_SETTINGS, ...saved, subtasks: { ...DEFAULT_SETTINGS.subtasks, ...saved.subtasks }, board: { ...DEFAULT_SETTINGS.board, ...saved.board }, presets: saved.presets ?? [], syntax: { ...syntax, statusChars: { ...DEFAULT_SETTINGS.syntax.statusChars, ...syntax.statusChars } } };
+    this.settings = { ...DEFAULT_SETTINGS, ...saved, subtasks: { ...DEFAULT_SETTINGS.subtasks, ...saved.subtasks }, board: { ...DEFAULT_SETTINGS.board, ...saved.board }, graph: { ...DEFAULT_SETTINGS.graph, ...saved.graph }, presets: saved.presets ?? [], syntax: { ...syntax, statusChars: { ...DEFAULT_SETTINGS.syntax.statusChars, ...syntax.statusChars } } };
   }
 }

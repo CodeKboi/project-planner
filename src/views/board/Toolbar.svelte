@@ -213,6 +213,13 @@
   {/if}
   <button
     type="button"
+    class="clickable-icon refresh"
+    aria-label="Refresh"
+    onclick={() => void ui.actions.refresh()}
+    {@attach icon("refresh-cw")}
+  ></button>
+  <button
+    type="button"
     class="clickable-icon undo"
     aria-label="Undo last planner edit"
     onclick={() => void ui.actions.undo()}
@@ -267,7 +274,7 @@
     display: flex;
     --icon-size: 15px;
   }
-  .undo {
+  .refresh {
     margin-inline-start: auto;
   }
   .field {
@@ -323,7 +330,7 @@
       flex: 1 1 110px;
     }
   }
-  :global(.board.touch) :is(select, input[type="search"], .plain, .undo, .check) {
+  :global(.board.touch) :is(select, input[type="search"], .plain, .undo, .refresh, .check) {
     min-height: 40px;
   }
 </style>
