@@ -26,5 +26,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "svelte-dnd-action": "^0.9.82"
   }
 }

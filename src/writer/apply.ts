@@ -43,7 +43,7 @@ export function applyIntent(text: string, intent: Intent, context: WriteContext)
       note.setParent(note.find(intent.task), intent.parent && note.find(intent.parent));
       break;
     case "addTask":
-      note.addTask(intent.section, intent.task);
+      note.addTask(intent.section ?? null, intent.task);
       break;
     case "addSubtask":
       note.addSubtask(note.find(intent.parent), intent.task);

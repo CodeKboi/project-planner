@@ -204,11 +204,30 @@ export interface TaskRef {
 export interface NewTask {
   text: string;
   fields?: FieldEdits;
+  /** Defaults to to do. */
+  status?: Status;
+}
+
+/** Changes to one task's line, made in a single edit. */
+export interface TaskChange {
+  text?: string;
+  fields?: FieldEdits;
+  status?: Status;
+  /** Also ticks every open descendant when the status becomes done. */
+  completeChildren?: boolean;
+  /** Swaps one tag for another. Without `from` it is added, without `to` removed. */
+  tag?: { from?: string; to?: string };
+}
+
+/** Where a task goes: a section, `null` for above the first heading, left out for the end of the note. */
+export interface Destination {
+  path: string;
+  section?: string | null;
 }
 
 export type Intent =
   /** Replaces the text and any fields in one edit. */
-  | { type: "edit"; task: TaskRef; text?: string; fields?: FieldEdits; status?: Status; completeChildren?: boolean }
+  | ({ type: "edit"; task: TaskRef } & TaskChange)
   /** Cascades to parents. `completeChildren` also ticks every open descendant. */
   | { type: "setStatus"; task: TaskRef; status: Status; completeChildren?: boolean }
   /** `task` waits on `on`. Gives `on` an ID if it has none. */
@@ -216,13 +235,24 @@ export type Intent =
   | { type: "removeDependency"; task: TaskRef; id: string }
   /** `null` removes the link. */
   | { type: "setParent"; task: TaskRef; parent: TaskRef | null }
-  | { type: "addTask"; path: string; section: string | null; task: NewTask }
+  | ({ type: "addTask"; task: NewTask } & Destination)
   | { type: "addSubtask"; parent: TaskRef; task: NewTask }
   | { type: "indent"; task: TaskRef }
   | { type: "outdent"; task: TaskRef }
   /** Swaps the task's subtree with the previous or next sibling's. */
   | { type: "reorder"; task: TaskRef; direction: "up" | "down" }
   | { type: "deleteTask"; task: TaskRef }
+  /** Puts the subtree directly before or after a sibling in the same section. */
+  | { type: "placeTask"; task: TaskRef; beside: TaskRef; position: "before" | "after" }
+  /**
+   * Moves the subtree, after applying `change`. To another note, dependencies with the tasks
+   * left behind are removed; use `linksCutByMove` to ask first.
+   */
+  | { type: "moveTask"; task: TaskRef; to: Destination; change?: TaskChange }
+  /** Moves the subtree's children into a new project note and links it from the line. */
+  | { type: "promote"; task: TaskRef; newPath: string; projectId: string; parentId: string }
+  /** Brings the tasks of the linked sub-project note back under the line and removes the note. */
+  | { type: "mergeBack"; task: TaskRef; subPath: string }
   /** Boxes were changed by hand in one note: stamp their dates and bring their parents in line. */
   | { type: "reconcile"; path: string; tasks: TaskRef[]; completeChildren?: boolean };
 
@@ -237,6 +267,8 @@ export interface Project {
   name: string;
   note: ParsedNote;
   tree: TaskTree;
+  /** Sub-project notes by the line of the task that links to them. */
+  subProjects: Map<number, string>;
 }
 
 export interface TaskStore {

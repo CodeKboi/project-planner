@@ -10,7 +10,7 @@ vi.mock("../src/ui/EditTask.svelte", () => ({ default: {} }));
 
 function project(...lines: string[]): Project {
   const note = parseNote(["project:: p", ...lines].join("\n"));
-  return { path: "p.md", meta: { id: "p" }, name: "p", note, tree: buildTree(note.tasks) };
+  return { path: "p.md", meta: { id: "p" }, name: "p", note, tree: buildTree(note.tasks), subProjects: new Map() };
 }
 /** Line 1 is the first one passed to `project`. */
 function at(p: Project, line: number): TaskNode {

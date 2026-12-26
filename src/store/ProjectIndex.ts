@@ -18,7 +18,7 @@ export class ProjectIndex implements TaskStore {
     if (!meta) return this.remove(path);
     const note = parseNote(text, items, this.statusChars());
     const previous = this.notes.get(path)?.meta.id;
-    this.notes.set(path, { path, meta, name: meta.name ?? fileName(path), note, tree: buildTree(note.tasks) });
+    this.notes.set(path, { path, meta, name: meta.name ?? fileName(path), note, tree: buildTree(note.tasks), subProjects: new Map() });
     this.notify(path, previous === meta.id ? [] : [previous, meta.id]);
   }
 
