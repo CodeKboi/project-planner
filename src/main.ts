@@ -1,11 +1,12 @@
 import { Notice, Plugin } from "obsidian";
 import { Actions } from "./actions";
-import { openBoard, registerCommands } from "./commands";
+import { openBoard, openGraph, registerCommands } from "./commands";
 import { Planner } from "./planner";
 import { DEFAULT_SETTINGS, type PlannerSettings } from "./settings/settings";
 import { SettingsTab } from "./settings/SettingsTab";
 import { FieldSuggest } from "./ui/FieldSuggest";
 import { BOARD_VIEW, BoardView } from "./views/board/BoardView";
+import { GRAPH_VIEW, GraphView } from "./views/graph/GraphView";
 
 export default class ProjectPlannerPlugin extends Plugin {
   settings: PlannerSettings = DEFAULT_SETTINGS;
@@ -21,15 +22,20 @@ export default class ProjectPlannerPlugin extends Plugin {
     this.registerEditorSuggest(new FieldSuggest(this, planner.store, settings, save));
     this.registerView(BOARD_VIEW, (leaf) => new BoardView(leaf, actions, settings, save));
     this.registerHoverLinkSource(BOARD_VIEW, { display: "Board", defaultMod: true });
+    this.registerView(GRAPH_VIEW, (leaf) => new GraphView(leaf, actions, settings));
     this.addRibbonIcon("square-kanban", "Open board", () => void openBoard(this.app, planner));
     this.addCommand({ id: "refresh", name: "Refresh", callback: () => void actions.refresh() });
     this.addCommand({ id: "open-board", name: "Open board", callback: () => void openBoard(this.app, planner) });
+    this.addRibbonIcon("workflow", "Open project graph", () => void openGraph(this.app, planner));
+    this.addCommand({ id: "open-graph", name: "Open graph", callback: () => void openGraph(this.app, planner) });
     this.addSettingTab(
       new SettingsTab(this.app, this, settings, async () => {
         await save();
         // The status characters decide how every note reads.
         await planner.indexAll();
-        for (const { view } of this.app.workspace.getLeavesOfType(BOARD_VIEW)) if (view instanceof BoardView) view.refresh();
+        for (const { view } of [BOARD_VIEW, GRAPH_VIEW].flatMap((type) => this.app.workspace.getLeavesOfType(type))) {
+          if (view instanceof BoardView || view instanceof GraphView) view.refresh();
+        }
       }),
     );
   }
