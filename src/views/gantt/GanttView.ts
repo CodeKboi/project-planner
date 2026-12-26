@@ -1,6 +1,7 @@
 import { ItemView, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import { mount, unmount } from "svelte";
 import type { Actions } from "../../actions";
+import { t } from "../../lib/i18n";
 import type { PlannerSettings } from "../../settings/settings";
 import Gantt from "./Gantt.svelte";
 import { defaultState, type GanttState, readState } from "./state";
@@ -34,7 +35,7 @@ export class GanttView extends ItemView {
     return GANTT_VIEW;
   }
   getDisplayText(): string {
-    return "Gantt";
+    return t("Gantt");
   }
 
   getState(): Record<string, unknown> {

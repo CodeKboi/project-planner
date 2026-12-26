@@ -1,16 +1,17 @@
 import { GANTT_ZOOMS, type GanttGroupBy, type GanttRow, type GanttZoom } from "../../lib/ganttTypes";
+import { t } from "../../lib/i18n";
 
 export const GROUPINGS: [GanttGroupBy, string][] = [
-  ["project", "Project"],
-  ["status", "Status"],
-  ["tag", "Tag"],
-  ["person", "Person"],
+  ["project", t("Project")],
+  ["status", t("Status")],
+  ["tag", t("Tag")],
+  ["person", t("Person")],
 ];
 export const ZOOMS: [GanttZoom, string][] = [
-  ["day", "Day"],
-  ["week", "Week"],
-  ["month", "Month"],
-  ["quarter", "Quarter"],
+  ["day", t("Day")],
+  ["week", t("Week")],
+  ["month", t("Month")],
+  ["quarter", t("Quarter")],
 ];
 export const LIST = { min: 120, max: 600, initial: 280 };
 

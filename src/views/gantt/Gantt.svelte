@@ -3,6 +3,7 @@
   import { flushSync, onMount, untrack } from "svelte";
   import { buildGantt } from "../../lib/gantt";
   import type { Bar as BarData, GanttRow, GanttZoom, Suggested, TaskRow } from "../../lib/ganttTypes";
+  import { plural, t } from "../../lib/i18n";
   import type { IsoDate, Milestone, TaskNode } from "../../lib/types";
   import { todayIso } from "../../planner";
   import { TaskIds } from "../board/identity";
@@ -13,7 +14,7 @@
   import { milestoneLabels } from "./drawing";
   import { type ChartOptions, print, savePng } from "./export";
   import { diamond, HEADER, linkShape, ROW } from "./geometry";
-  import { barName, milestoneName, shortRange, signedDays, spokenRange, titleOf } from "./labels";
+  import { barName, dayCount, milestoneName, shortRange, signedDays, spokenRange, titleOf } from "./labels";
   import Row from "./Row.svelte";
   import { dayOf, drawnSpan, extentFor, firstDay, fitPx, headerCells, isoOf, type Span, tierOf, weekends, ZOOM_PX } from "./scale";
   import { type GanttState, isSaved, LIST, type SavedRow, saveRow } from "./state";
@@ -396,7 +397,7 @@
     return enqueue(async () => {
       const node = locate(path, id);
       if (node) return work(node);
-      new Notice("The task isn’t in the note any more.");
+      new Notice(t("The task isn’t in the note any more."));
       return false;
     });
   }
@@ -497,7 +498,7 @@
       const same = now.filter(({ name }) => name === milestone.name);
       const found = same.find((other) => other.date === milestone.date) ?? (same.length === 1 ? same[0] : undefined);
       if (found) return actions.moveMilestone(path, found, date);
-      new Notice("The milestone isn’t in the note any more.");
+      new Notice(t("The milestone isn’t in the note any more."));
       return false;
     });
     hold(milestoneKey(at), { start: date, end: date }, write);
@@ -628,7 +629,7 @@
     if (milestone) {
       const date = isoOf(dayOf(milestone.milestone.date) + delta);
       const dates = { start: date, end: date };
-      drag = { ...base, dates, note: `${milestone.milestone.name}: ${noteFor(dates, delta, false)}` };
+      drag = { ...base, dates, note: t("{name}: {dates}", { name: milestone.milestone.name, dates: noteFor(dates, delta, false) }) };
       return;
     }
     const row = rowAt(key);
@@ -653,17 +654,17 @@
     }
   }
   const noteFor = (dates: Dates, days: number, inWorkingDays: boolean, isLength = false) =>
-    `${shortRange(dates, today, locale)} · ${isLength ? signedDays(days, false).slice(1) : signedDays(days, inWorkingDays)}`;
+    `${shortRange(dates, today, locale)} · ${isLength ? dayCount(days) : signedDays(days, inWorkingDays)}`;
 
   function linkTarget(row: TaskRow, x: number, y: number): { target: TaskRow | null; note: string } {
     const waiting = rows[Math.floor(heightAt(y))];
     const dates = waiting?.kind === "task" ? datesOf(waiting) : null;
     const over = xOf(dayAt(x));
     const near = dates && over > xOf(dayOf(dates.start)) - 14 && over < xOf(dayOf(dates.end) + 1) + 14;
-    if (waiting?.kind !== "task" || !near || waiting.uid === row.uid) return { target: null, note: "Drop on the task that has to wait" };
-    if (waiting.project.path !== row.project.path) return { target: null, note: "Tasks of different projects can’t be linked" };
-    if (waiting.node.blockers.includes(row.node)) return { target: null, note: `“${titleOf(waiting)}” already waits on this` };
-    return { target: waiting, note: `“${titleOf(waiting)}” waits on “${titleOf(row)}”` };
+    if (waiting?.kind !== "task" || !near || waiting.uid === row.uid) return { target: null, note: t("Drop on the task that has to wait") };
+    if (waiting.project.path !== row.project.path) return { target: null, note: t("Tasks of different projects can’t be linked") };
+    if (waiting.node.blockers.includes(row.node)) return { target: null, note: t("“{task}” already waits on this", { task: titleOf(waiting) }) };
+    return { target: waiting, note: t("“{task}” waits on “{other}”", { task: titleOf(waiting), other: titleOf(row) }) };
   }
 
   /** Scrolls while the pointer is held near an edge, and makes the timeline longer when it gets to the end. */
@@ -797,7 +798,7 @@
       if (at) nudgeBy(row.key, milestoneKey(at), at, sideways);
     } else if (shiftKey && sideways && onBar && row.kind === "task") {
       if (isMovable(row)) nudgeBy(row.key, row.uid, null, sideways);
-      else spoken = "These dates come from the sub-project";
+      else spoken = t("These dates come from the sub-project");
     } else if (key === "ArrowDown") goTo(index + 1);
     else if (key === "ArrowUp") goTo(index - 1);
     else if (key === "Home") goTo(0);
@@ -812,7 +813,7 @@
     else if (key === "x" && row.kind === "task") complete(row);
     else if (key === "Escape" && nudge) {
       dropNudge();
-      spoken = "Not moved";
+      spoken = t("Not moved");
     } else return;
     event.preventDefault();
     event.stopPropagation();
@@ -873,13 +874,13 @@
       const { project } = row;
       menu.addItem((item) =>
         item
-          .setTitle(row.collapsed ? "Expand" : "Collapse")
+          .setTitle(row.collapsed ? t("Expand") : t("Collapse"))
           .setIcon(row.collapsed ? "chevrons-up-down" : "chevrons-down-up")
           .onClick(() => toggle(row)),
       );
       if (project) {
         menu.addItem((item) =>
-          item.setTitle("Open note").setIcon("file-text").onClick(() => void app.workspace.openLinkText(project.path, "", "tab")),
+          item.setTitle(t("Open note")).setIcon("file-text").onClick(() => void app.workspace.openLinkText(project.path, "", "tab")),
         );
       }
       menu.showAtMouseEvent(event);
@@ -887,10 +888,10 @@
     }
     const { path } = row.project;
     const { fields, status } = row.node.task.parsed;
-    menu.addItem((item) => item.setTitle("Edit").setIcon("pencil").onClick(() => edit(row)));
+    menu.addItem((item) => item.setTitle(t("Edit")).setIcon("pencil").onClick(() => edit(row)));
     menu.addItem((item) =>
       item
-        .setTitle("Show in note")
+        .setTitle(t("Show in note"))
         .setIcon("file-text")
         .onClick(
           () =>
@@ -900,11 +901,23 @@
             }),
         ),
     );
+    menu.addItem((item) =>
+      item
+        .setTitle(actions.companionOf(path, row.node) ? t("Open companion note") : t("Create companion note"))
+        .setIcon("notebook-pen")
+        .onClick(
+          () =>
+            void run(row, async (node) => {
+              await actions.companion(path, node);
+              return false;
+            }),
+        ),
+    );
     const offers = offersOf(row);
     if (offers.length) {
       menu.addItem((item) =>
         item
-          .setTitle(isSummary(row) ? `Accept suggested dates of subtasks (${offers.length})` : "Accept suggested dates")
+          .setTitle(isSummary(row) ? t("Accept suggested dates of subtasks ({count})", { count: offers.length }) : t("Accept suggested dates"))
           .setIcon("check")
           .onClick(() => void accept(offers)),
       );
@@ -923,16 +936,16 @@
     menu.addSeparator();
     menu.addItem((item) =>
       item
-        .setTitle("Wait on another task")
+        .setTitle(t("Wait on another task"))
         .setIcon("link")
         .onClick(() => void run(row, (node) => actions.pickDependency(path, node))),
     );
     for (const id of new Set(fields.dependsOn)) {
       const blocker = row.project.tree.byId.get(id);
-      const name = blocker ? plainTitle(blocker.task.parsed.title) : `${id} (not in the note)`;
+      const name = blocker ? plainTitle(blocker.task.parsed.title) : t("{id} (not in the note)", { id });
       menu.addItem((item) =>
         item
-          .setTitle(`Stop waiting on “${name.length > 40 ? `${name.slice(0, 40)}…` : name}”`)
+          .setTitle(t("Stop waiting on “{task}”", { task: name.length > 40 ? `${name.slice(0, 40)}…` : name }))
           .setIcon("unlink")
           .onClick(() => void run(row, (node) => actions.removeDependency(path, node, id))),
       );
@@ -977,16 +990,16 @@
     const button = event.currentTarget as HTMLElement;
     const { left, bottom } = button.getBoundingClientRect();
     const menu = new Menu();
-    menu.addItem((item) => item.setTitle("Save as PNG").setIcon("image").onClick(() => void exportAs("png")));
+    menu.addItem((item) => item.setTitle(t("Save as PNG")).setIcon("image").onClick(() => void exportAs("png")));
     // A phone has no print dialog that an app can open.
     if (!Platform.isMobile) {
-      menu.addItem((item) => item.setTitle("Print").setIcon("printer").onClick(() => void exportAs("print")));
+      menu.addItem((item) => item.setTitle(t("Print")).setIcon("printer").onClick(() => void exportAs("print")));
     }
     menu.showAtPosition({ x: left, y: bottom + 4 }, button.doc);
   }
   async function exportAs(kind: "png" | "print"): Promise<void> {
     if (!rows.length) {
-      new Notice("There is nothing to export.");
+      new Notice(t("There is nothing to export."));
       return;
     }
     const [only] = data.shown.length === 1 ? data.shown : [];
@@ -1004,11 +1017,13 @@
       today,
     };
     try {
-      if (kind === "png") await savePng(app, root, options, barColor, `${only?.name ?? "Projects"} Gantt ${today}`, only?.path ?? "");
-      else await print(root, options, barColor, `${only?.name ?? "Projects"}, ${shortRange({ start: today, end: today }, "", locale)}`);
+      if (kind === "png") {
+        const name = only ? t("{project} Gantt {date}", { project: only.name, date: today }) : t("Projects Gantt {date}", { date: today });
+        await savePng(app, root, options, barColor, name, only?.path ?? "");
+      } else await print(root, options, barColor, `${only?.name ?? t("Projects")}, ${shortRange({ start: today, end: today }, "", locale)}`);
     } catch (error) {
       console.error("Project Planner: the chart could not be exported", error);
-      new Notice("The chart could not be exported.");
+      new Notice(t("The chart could not be exported."));
     }
   }
 
@@ -1021,12 +1036,19 @@
       const index = indexOf.get(key ?? "");
       if (row?.kind !== "task" || index === undefined || held.has(row.uid)) return [];
       const [offers, dates] = [offersOf(row), datesOf(row)];
-      return offers.length && dates ? [{ row, index, offers, x: xOf(dayOf(dates.end) + 1) + (touch ? 62 : 28) }] : [];
+      if (!offers.length || !dates) return [];
+      const label = isSummary(row) ? t("Accept {count}", { count: offers.length }) : t("Accept");
+      return [{ row, index, offers, label, x: xOf(dayOf(dates.end) + 1) + (touch ? 62 : 28) }];
     });
   });
   const floating = $derived(drag?.note ? { text: drag.note, x: drag.x, y: drag.y } : drag ? null : hint);
   const noteLeft = $derived(floating !== null && floating.x > viewWidth - 240);
   const barLabel = (row: TaskRow, bar: BarData) => barName(row, datesOf(row) ?? bar, today, locale);
+  // The example is code, so the sentence is cut in two around it.
+  const [beforeExample = "", afterExample = ""] = t(
+    "Run the command “{command}” to create one, or add a line like {example} to a note.",
+    { command: t("New project") },
+  ).split("{example}");
 </script>
 
 <div class={["gantt", { touch, dragging: drag !== null, linking: drag?.kind === "link" }]} style:--list={`${listWidth}px`} bind:this={root}>
@@ -1071,7 +1093,7 @@
       ondragstart={(event) => event.preventDefault()}
     >
       <div class="head" style:height={`${HEADER}px`}>
-        <div class="corner">Task</div>
+        <div class="corner">{t("Task")}</div>
         <svg width={fullWidth} height={HEADER} aria-hidden="true">
           {#each cells.top as { start, end, label } (start)}
             <line class="tick" x1={xOf(start)} x2={xOf(start)} y1="0" y2={HEADER / 2} />
@@ -1094,7 +1116,7 @@
 
       <div class="body" style:height={`${bodyHeight}px`}>
         <div class="list">
-          <div role="treegrid" aria-label="Tasks" aria-rowcount={rows.length} class="rows">
+          <div role="treegrid" aria-label={t("Tasks")} aria-rowcount={rows.length} class="rows">
             {#each visible as { row, index } (row.key)}
               <Row
                 {row}
@@ -1118,7 +1140,7 @@
             class="divider"
             role="separator"
             aria-orientation="vertical"
-            aria-label="Width of the task list"
+            aria-label={t("Width of the task list")}
             aria-valuenow={listWidth}
             aria-valuemin={LIST.min}
             aria-valuemax={LIST.max}
@@ -1136,7 +1158,7 @@
           ></div>
         </div>
 
-        <svg class="timeline" width={fullWidth} height={bodyHeight} role="group" aria-label="Timeline" data-tooltip-delay="0">
+        <svg class="timeline" width={fullWidth} height={bodyHeight} role="group" aria-label={t("Timeline")} data-tooltip-delay="0">
           <defs>
             {#each ["start", "end"] as guessed (guessed)}
               <linearGradient id={`${uid}-fade-${guessed}`} x1={guessed === "start" ? 1 : 0} x2={guessed === "start" ? 0 : 1}>
@@ -1241,21 +1263,23 @@
           {/if}
         </svg>
 
-        {#each offering as { row, index, offers, x } (row.key)}
+        {#each offering as { row, index, offers, x, label } (row.key)}
           <button
             type="button"
             class="accept"
             style:top={`${index * rowHeight}px`}
-            style:left={`${listWidth + Math.max(scrollLeft + 8, Math.min(x, scrollLeft + timelineWidth - 84))}px`}
+            style:left={`${listWidth + Math.max(scrollLeft + 8, Math.min(x, scrollLeft + timelineWidth - measure(label) - 30))}px`}
             style:height={`${rowHeight - 6}px`}
             data-tooltip-delay="0"
-            aria-label={isSummary(row) ? `Accept suggested dates of ${offers.length} subtasks` : `Accept suggested dates of ${titleOf(row)}`}
+            aria-label={isSummary(row)
+              ? plural(offers.length, "Accept suggested dates of {n} subtask", "Accept suggested dates of {n} subtasks")
+              : t("Accept suggested dates of {task}", { task: titleOf(row) })}
             onclick={(event) => {
               event.stopPropagation();
               void accept(offers);
             }}
           >
-            Accept{isSummary(row) ? ` ${offers.length}` : ""}
+            {label}
           </button>
         {/each}
       </div>
@@ -1265,16 +1289,16 @@
   {#if !rows.length}
     <div class="empty">
       {#if !data.projects.length}
-        <p class="empty-title">No projects yet</p>
-        <p>Run the command “New project” to create one, or add a line like <code>project:: my-project</code> to a note.</p>
+        <p class="empty-title">{t("No projects yet")}</p>
+        <p>{beforeExample}<code>project:: my-project</code>{afterExample}</p>
       {:else if !data.shown.length}
-        <p class="empty-title">Project not found</p>
-        <p>No note has the chosen project ID.</p>
-        <button type="button" onclick={() => change({ projects: [] })}>Show all projects</button>
+        <p class="empty-title">{t("Project not found")}</p>
+        <p>{t("No note has the chosen project ID.")}</p>
+        <button type="button" onclick={() => change({ projects: [] })}>{t("Show all projects")}</button>
       {:else}
-        <p class="empty-title">Nothing to show</p>
-        <p>There are no tasks here, or they are all hidden by the filters.</p>
-        <button type="button" onclick={() => change({ showDone: true, showCancelled: true })}>Show all tasks</button>
+        <p class="empty-title">{t("Nothing to show")}</p>
+        <p>{t("There are no tasks here, or they are all hidden by the filters.")}</p>
+        <button type="button" onclick={() => change({ showDone: true, showCancelled: true })}>{t("Show all tasks")}</button>
       {/if}
     </div>
   {/if}

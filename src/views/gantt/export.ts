@@ -1,5 +1,6 @@
 import { type App, Notice, Platform } from "obsidian";
 import { mount, unmount } from "svelte";
+import { t } from "../../lib/i18n";
 import type { Measure } from "../graph/label";
 import { css, drawChart, type DrawOptions, type Palette, paint, type Rgb } from "./drawing";
 import { HEADER } from "./geometry";
@@ -104,10 +105,10 @@ export async function savePng(
   if (!blob) throw new Error("the picture is too large");
   const path = await app.fileManager.getAvailablePathForAttachment(`${name.replace(/[\\/:*?"<>|#^[\]]+/g, " ").trim()}.png`, notePath);
   const file = await app.vault.createBinary(path, await blob.arrayBuffer());
-  const small = scale < 1 ? ` The chart is so large that it was scaled down to ${Math.round(scale * 100)}%.` : "";
+  const small = scale < 1 ? `${t("The chart is so large that it was scaled down to {percent}%.", { percent: Math.round(scale * 100) })} ` : "";
   const content = createFragment((part) => {
-    part.createSpan({ text: `Saved “${file.path}”.${small} ` });
-    const button = part.createEl("button", { text: "Open" });
+    part.createSpan({ text: `${t("Saved “{path}”.", { path: file.path })} ${small}` });
+    const button = part.createEl("button", { text: t("Open") });
     button.addEventListener("click", () => {
       notice.hide();
       void app.workspace.getLeaf("tab").openFile(file);

@@ -1,4 +1,5 @@
 import type { GanttZoom } from "../../lib/ganttTypes";
+import { t } from "../../lib/i18n";
 import type { IsoDate } from "../../lib/types";
 
 const DAY = 86_400_000;
@@ -59,12 +60,12 @@ export function firstDay(span: Span | null, today: IsoDate, visible: number): nu
   return start - now < visible * 0.6 ? now - visible * 0.04 : start;
 }
 
-/** Making a formatter is slow, so they are kept. */
+/** Making a formatter is slow, so they are kept. The dates in notes are Gregorian in every language. */
 const formats = new Map<string, Intl.DateTimeFormat>();
 export function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const key = `${locale} ${JSON.stringify(options)}`;
   let format = formats.get(key);
-  if (!format) formats.set(key, (format = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" })));
+  if (!format) formats.set(key, (format = new Intl.DateTimeFormat(locale, { ...options, calendar: "gregory", timeZone: "UTC" })));
   return format;
 }
 
@@ -102,7 +103,7 @@ export function headerCells(span: Span, tier: GanttZoom, weekStart: 0 | 1, local
     case "quarter":
       return {
         top: months(12, label({ year: "numeric" })),
-        bottom: months(3, (day) => `Q${new Date(day * DAY).getUTCMonth() / 3 + 1}`),
+        bottom: months(3, (day) => t("Q{number}", { number: new Date(day * DAY).getUTCMonth() / 3 + 1 })),
       };
   }
 }

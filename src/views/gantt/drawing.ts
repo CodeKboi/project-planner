@@ -1,4 +1,5 @@
 import type { GanttLink, GanttRow } from "../../lib/ganttTypes";
+import { t } from "../../lib/i18n";
 import type { IsoDate, Milestone } from "../../lib/types";
 import { type Measure, wrap } from "../graph/label";
 import { barHeight, barShapes, diamond, dueShape, HEADER, linkShape } from "./geometry";
@@ -187,7 +188,7 @@ export function drawChart(options: DrawOptions): Drawing {
 
   /* the header */
   rect(0, 0, width, HEADER, background);
-  write(12, HEADER * 0.75, "Task", muted);
+  write(12, HEADER * 0.75, t("Task"), muted);
   const headerRow = (list: typeof cells.top, y: number, color: Rgb, centred: boolean) => {
     for (const cell of list) {
       const [x1, x2] = [Math.max(listWidth, xAt(cell.start)), Math.min(width, xAt(cell.end))];

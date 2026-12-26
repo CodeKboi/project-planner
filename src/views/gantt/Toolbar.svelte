@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { GanttGroupBy, GanttZoom } from "../../lib/ganttTypes";
+  import { plural, t } from "../../lib/i18n";
   import type { Project } from "../../lib/types";
   import Popover from "../board/Popover.svelte";
   import { icon } from "../board/ui";
@@ -30,12 +31,12 @@
     ...projects.map(({ meta, name }) => ({ id: meta.id, name, color: meta.color })),
     ...view.projects
       .filter((id) => !projects.some(({ meta }) => meta.id === id))
-      .map((id) => ({ id, name: `${id} (not found)`, color: undefined })),
+      .map((id) => ({ id, name: t("{id} (not found)", { id }), color: undefined })),
   ]);
   const projectLabel = $derived(
     view.projects.length > 1
-      ? `${view.projects.length} projects`
-      : (listed.find(({ id }) => id === view.projects[0])?.name ?? "All projects"),
+      ? plural(view.projects.length, "{n} project", "{n} projects")
+      : (listed.find(({ id }) => id === view.projects[0])?.name ?? t("All projects")),
   );
   function toggleProject(id: string): void {
     const { projects: chosen } = view;
@@ -61,7 +62,7 @@
             }}
             onchange={() => change({ projects: [] })}
           />
-          All projects
+          {t("All projects")}
         </label>
       </li>
       {#each listed as { id, name, color } (id)}
@@ -77,7 +78,7 @@
   </Popover>
 
   <span class="group">
-    <label class="caption" for={`${uid}-group`}>Group by</label>
+    <label class="caption" for={`${uid}-group`}>{t("Group by")}</label>
     <select
       id={`${uid}-group`}
       class="dropdown"
@@ -88,12 +89,12 @@
     </select>
   </span>
 
-  <Popover label="Show" iconName="eye">
+  <Popover label={t("Show")} iconName="eye">
     <ul>
       <li>
         <label class="check">
           <input type="checkbox" checked={view.showDone} onchange={(event) => change({ showDone: event.currentTarget.checked })} />
-          Done tasks
+          {t("Done tasks")}
         </label>
       </li>
       <li>
@@ -103,34 +104,34 @@
             checked={view.showCancelled}
             onchange={(event) => change({ showCancelled: event.currentTarget.checked })}
           />
-          Cancelled tasks
+          {t("Cancelled tasks")}
         </label>
       </li>
     </ul>
   </Popover>
 
   <span class="group">
-    <span class="zooms" role="group" aria-label="Zoom">
+    <span class="zooms" role="group" aria-label={t("Zoom")}>
       {#each ZOOMS as [value, name] (value)}
         <button type="button" class={["plain", { on: zoom === value }]} aria-pressed={zoom === value} onclick={() => setZoom(value)}>
           {name}
         </button>
       {/each}
     </span>
-    <button type="button" class={["plain", { on: zoom === null }]} aria-pressed={zoom === null} onclick={fit}>Fit</button>
-    <button type="button" class="plain" onclick={today}>Today</button>
+    <button type="button" class={["plain", { on: zoom === null }]} aria-pressed={zoom === null} onclick={fit}>{t("Fit")}</button>
+    <button type="button" class="plain" onclick={today}>{t("Today")}</button>
   </span>
 
   {#if suggestions}
     <button type="button" class="plain accent" onclick={acceptAll}>
-      <span class="icon" {@attach icon("check-check")}></span>Accept all ({suggestions})
+      <span class="icon" {@attach icon("check-check")}></span>{t("Accept all ({count})", { count: suggestions })}
     </button>
   {/if}
 
   <span class="buttons">
-    <button type="button" class="clickable-icon" aria-label="Export" aria-haspopup="menu" onclick={exportMenu} {@attach icon("download")}></button>
-    {@render button("refresh-cw", "Refresh", refresh)}
-    {@render button("undo-2", "Undo last planner edit", undo)}
+    <button type="button" class="clickable-icon" aria-label={t("Export")} aria-haspopup="menu" onclick={exportMenu} {@attach icon("download")}></button>
+    {@render button("refresh-cw", t("Refresh"), refresh)}
+    {@render button("undo-2", t("Undo last planner edit"), undo)}
   </span>
 </div>
 
@@ -148,6 +149,7 @@
   }
   .group {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--size-4-1);
   }
@@ -160,6 +162,7 @@
   }
   .zooms {
     display: flex;
+    flex-wrap: wrap;
     padding: 2px;
     border-radius: var(--button-radius);
     background: var(--background-secondary);
