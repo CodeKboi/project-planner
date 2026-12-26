@@ -8,6 +8,7 @@ import type { PlannerSettings } from "./settings/settings";
 import { EditTaskModal } from "./ui/EditTaskModal";
 import { pickOption, promptDate, promptText } from "./ui/prompts";
 import { QuickAddModal } from "./ui/QuickAddModal";
+import { BOARD_VIEW, BoardView } from "./views/board/BoardView";
 
 const STATUS_LABELS: { label: string; value: Status }[] = [
   { label: "To do", value: "todo" },
@@ -90,6 +91,15 @@ export function registerCommands(plugin: Plugin, actions: Actions, settings: () 
     const number = text.replace(/[%\s]/g, "");
     await planner.dispatch({ type: "edit", task, fields: { progress: number ? Number(number) : null } });
   });
+}
+
+/** Opens a new board, on the current project if its note is active. */
+export async function openBoard(app: App, planner: Planner): Promise<void> {
+  const active = app.workspace.getActiveFile();
+  const project = active && planner.store.getProject(active.path);
+  const leaf = app.workspace.getLeaf("tab");
+  await leaf.setViewState({ type: BOARD_VIEW, active: true });
+  if (project && leaf.view instanceof BoardView) leaf.view.showProject(project.meta.id);
 }
 
 async function newProject(app: App, planner: Planner, settings: PlannerSettings): Promise<void> {

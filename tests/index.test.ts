@@ -26,7 +26,8 @@ describe("ProjectIndex", () => {
     expect(index.projects()).toEqual([]);
     expect(index.conflicts()).toEqual(new Map([["p", ["a.md", "b.md"]]]));
     index.update("b.md", "project:: q");
-    expect(index.projects()).toHaveLength(2);
+    index.update("0.md", "project:: z");
+    expect(index.projects().map((p) => p.name)).toEqual(["0", "a", "b"]);
   });
 
   it("re-indexes a 500-task note in under 50 ms", () => {

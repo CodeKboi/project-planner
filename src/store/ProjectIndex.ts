@@ -92,8 +92,12 @@ export class ProjectIndex implements TaskStore {
     return project && this.pathsOf(project.meta.id).length === 1 ? project : undefined;
   }
 
+  /** By name, so that views don't depend on the order notes were read in. */
   projects(): Project[] {
-    return [...this.notes.keys()].flatMap((path) => this.getProject(path) ?? []);
+    const shared = this.conflicts();
+    return [...this.notes.values()]
+      .filter((project) => !shared.has(project.meta.id))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
   }
 
   conflicts(): Map<string, string[]> {

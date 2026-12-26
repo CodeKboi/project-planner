@@ -9,7 +9,7 @@ const context = await esbuild.context({
   entryPoints: ["src/main.ts"],
   bundle: true,
   conditions: ["svelte", "browser"],
-  plugins: [esbuildSvelte({ compilerOptions: { css: "injected", dev: !prod } })],
+  plugins: [esbuildSvelte({ compilerOptions: { css: "injected", dev: !prod, cssHash: ({ hash, css }) => `svelte-${hash(css)}` } })],
   external: [
     "obsidian",
     "electron",

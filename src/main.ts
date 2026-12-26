@@ -1,10 +1,11 @@
 import { Plugin } from "obsidian";
 import { Actions } from "./actions";
-import { registerCommands } from "./commands";
+import { openBoard, registerCommands } from "./commands";
 import { Planner } from "./planner";
 import { DEFAULT_SETTINGS, type PlannerSettings } from "./settings/settings";
 import { SettingsTab } from "./settings/SettingsTab";
 import { FieldSuggest } from "./ui/FieldSuggest";
+import { BOARD_VIEW, BoardView } from "./views/board/BoardView";
 
 export default class ProjectPlannerPlugin extends Plugin {
   settings: PlannerSettings = DEFAULT_SETTINGS;
@@ -18,11 +19,16 @@ export default class ProjectPlannerPlugin extends Plugin {
     const actions = new Actions(this.app, planner);
     registerCommands(this, actions, settings);
     this.registerEditorSuggest(new FieldSuggest(this, planner.store, settings, save));
+    this.registerView(BOARD_VIEW, (leaf) => new BoardView(leaf, actions, settings, save));
+    this.registerHoverLinkSource(BOARD_VIEW, { display: "Board", defaultMod: true });
+    this.addRibbonIcon("square-kanban", "Open board", () => void openBoard(this.app, planner));
+    this.addCommand({ id: "open-board", name: "Open board", callback: () => void openBoard(this.app, planner) });
     this.addSettingTab(
       new SettingsTab(this.app, this, settings, async () => {
         await save();
         // The status characters decide how every note reads.
         await planner.indexAll();
+        for (const { view } of this.app.workspace.getLeavesOfType(BOARD_VIEW)) if (view instanceof BoardView) view.refresh();
       }),
     );
   }
