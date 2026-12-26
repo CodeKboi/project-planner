@@ -7,11 +7,13 @@ import type { PlannerSettings } from "./settings";
 type StatusChars = SyntaxOptions["statusChars"];
 type SyntaxKey = "defaultStyle" | "dependencyFormat" | "stampDates";
 type BoardKey = "groupBy" | "allLevels" | "weekStart";
+type GraphKey = keyof PlannerSettings["graph"];
 type SubtaskKey = keyof PlannerSettings["subtasks"];
 type Key =
-  | Exclude<keyof PlannerSettings, "syntax" | "tasksNoticeShown" | "board" | "subtasks" | "presets">
+  | Exclude<keyof PlannerSettings, "syntax" | "tasksNoticeShown" | "board" | "graph" | "subtasks" | "presets">
   | SyntaxKey
   | BoardKey
+  | GraphKey
   | SubtaskKey
   | `card-${CardField}`;
 
@@ -208,6 +210,22 @@ export class SettingsTab extends PluginSettingTab {
       },
       {
         type: "group",
+        heading: "Graph",
+        items: [
+          {
+            name: "Direction",
+            desc: "Which way the arrows run, from a task to the ones that wait on it.",
+            control: { type: "dropdown", key: "direction", options: { LR: "Left to right", TB: "Top to bottom" } },
+          },
+          {
+            name: "Show done tasks",
+            desc: "Used when you open a new graph.",
+            control: { type: "toggle", key: "showDone" },
+          },
+        ],
+      },
+      {
+        type: "group",
         heading: "Advanced",
         items: [
           {
@@ -225,13 +243,14 @@ export class SettingsTab extends PluginSettingTab {
     const { board } = settings;
     if (key === "weekStart") return String(board.weekStart);
     if (key.startsWith("card-")) return board.cardFields.includes(key.slice(5) as CardField);
-    return ({ ...settings, ...settings.syntax, ...settings.subtasks, ...board } as Record<string, unknown>)[key];
+    return ({ ...settings, ...settings.syntax, ...settings.subtasks, ...board, ...settings.graph } as Record<string, unknown>)[key];
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
     const settings = this.getSettings();
     if (key in settings.syntax) this.setSyntax({ [key]: value });
     else if (key in settings.subtasks) settings.subtasks = { ...settings.subtasks, [key]: value };
+    else if (key in settings.graph) settings.graph = { ...settings.graph, [key]: value };
     else if (key === "weekStart") settings.board = { ...settings.board, weekStart: value === "0" ? 0 : 1 };
     else if (key.startsWith("card-")) {
       const field = key.slice(5) as CardField;
