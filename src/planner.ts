@@ -22,6 +22,8 @@ export class Planner implements PlannerApi {
   /** Text of our last write per note, to tell our own changes from the user's. */
   private readonly written = new Map<string, string | null>();
   private queue: Promise<unknown> = Promise.resolve();
+  /** Resolves when every note has been read once, so that a project that is still missing doesn't exist. */
+  readonly ready: Promise<void>;
   private knownConflicts = "";
   /** Goes up with every edit and undo. */
   private edits = 0;
@@ -63,7 +65,9 @@ export class Planner implements PlannerApi {
     plugin.register(this.store.subscribe(() => this.reportConflicts()));
     this.saveSoon = debounce(() => void save(), 2000);
     plugin.register(this.store.subscribe((path) => this.track(path)));
-    workspace.onLayoutReady(() => void this.indexAll());
+    this.ready = new Promise((resolve) => {
+      workspace.onLayoutReady(() => void this.indexAll().finally(resolve));
+    });
   }
 
   dispatch(intent: Intent): Promise<EditResult> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { companionName, fillTemplate } from "../src/lib/companion";
+import { companionName, fillTemplate, withoutCompanion } from "../src/lib/companion";
 
 describe("the name of a companion note", () => {
   it.each([
@@ -12,6 +12,16 @@ describe("the name of a companion note", () => {
     ["...hidden", "hidden"],
     ["#only", ""],
   ])("%s", (title, name) => expect(companionName(title)).toBe(name));
+});
+
+describe("a title for a graph or chart", () => {
+  it.each([
+    ["Build it #wood [[Build it]]", "Build it #wood"],
+    ["Build it [[Notes/Build it]]", "Build it"],
+    ["Build it [[Plans]]", "Build it [[Plans]]"],
+    ["Ask [[Sam]] [[Ask]]", "Ask [[Sam]]"],
+    ["[[Build it]]", "[[Build it]]"],
+  ])("%s", (title, text) => expect(withoutCompanion(title)).toBe(text));
 });
 
 describe("a template", () => {

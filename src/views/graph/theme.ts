@@ -1,4 +1,5 @@
 import type { NodeState } from "../../lib/graphTypes";
+import { t } from "../../lib/i18n";
 
 type Rgb = [number, number, number];
 
@@ -17,10 +18,10 @@ export interface Theme {
 }
 
 export const STATES: [NodeState, string][] = [
-  ["done", "Done"],
-  ["next", "Next"],
-  ["later", "Later"],
-  ["cancelled", "Cancelled"],
+  ["done", t("Done")],
+  ["next", t("Next")],
+  ["later", t("Later")],
+  ["cancelled", t("Cancelled")],
 ];
 export const STATE_COLORS: Record<NodeState, string> = {
   done: "var(--color-green)",

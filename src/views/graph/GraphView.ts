@@ -1,6 +1,7 @@
 import { ItemView, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import { mount, unmount } from "svelte";
 import type { Actions } from "../../actions";
+import { t } from "../../lib/i18n";
 import type { PlannerSettings } from "../../settings/settings";
 import Graph from "./Graph.svelte";
 import { type GraphState, readState } from "./state";
@@ -32,7 +33,7 @@ export class GraphView extends ItemView {
     return GRAPH_VIEW;
   }
   getDisplayText(): string {
-    return "Project graph";
+    return t("Project graph");
   }
 
   getState(): Record<string, unknown> {

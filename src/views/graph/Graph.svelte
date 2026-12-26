@@ -1,17 +1,17 @@
 <script lang="ts">
   import { Platform } from "obsidian";
   import { onMount, tick, untrack } from "svelte";
-  import { buildGraph } from "../../lib/graph";
   import type { TaskGraph } from "../../lib/graphTypes";
   import { plural, t } from "../../lib/i18n";
   import { isBlocked } from "../../lib/tree";
-  import type { Project, TaskNode } from "../../lib/types";
+  import type { TaskNode } from "../../lib/types";
   import { todayIso } from "../../planner";
   import { TaskIds } from "../board/identity";
+  import { buildByUid, tasksByUid } from "./build";
   import { GraphCanvas } from "./canvas";
   import Details from "./Details.svelte";
   import { plainTitle } from "./label";
-  import Mark from "./Mark.svelte";
+  import Legend from "./Legend.svelte";
   import { isArrow, step } from "./navigate";
   import { findSaved, type GraphState, type SavedTask } from "./state";
   import { STATES } from "./theme";
@@ -63,30 +63,12 @@
     }
     const project = projects.find(({ meta }) => meta.id === view.project);
     const today = todayIso();
-    const byUid = new Map<string, TaskNode>();
-    if (!project) return { projects, project, today, byUid, graph: NONE };
+    if (!project) return { projects, project, today, byUid: new Map<string, TaskNode>(), graph: NONE };
 
-    for (const node of project.tree.byLine.values()) byUid.set(ids.of(project, node), node);
+    const byUid = tasksByUid(project, ids);
     if (toExpand) expanded = new Set(findSaved(project, toExpand, ids));
     toExpand = null;
-    return { projects, project, today, byUid, graph: build(project, byUid, expanded, today) };
-  }
-
-  /** The graph with uids for IDs, so that nodes keep theirs when lines are added above them. */
-  function build(project: Project, byUid: Map<string, TaskNode>, open: Iterable<string>, today: string): TaskGraph {
-    const { showDone, showCancelled } = view;
-    const lines = new Set([...open].flatMap((id) => byUid.get(id)?.task.line ?? []));
-    const { nodes, edges, counts } = buildGraph(project, { showDone, showCancelled, expanded: lines, today });
-    const names = new Map([...byUid].map(([id, node]) => [String(node.task.line), id]));
-    const name = (line: string) => names.get(line) ?? line;
-    return {
-      nodes: nodes.map((node) => ({ ...node, id: name(node.id), box: node.box === null ? null : name(node.box) })),
-      edges: edges.map((edge) => {
-        const [from, to] = [name(edge.from), name(edge.to)];
-        return { ...edge, id: `${from}>${to}`, from, to };
-      }),
-      counts,
-    };
+    return { projects, project, today, byUid, graph: buildByUid(project, byUid, expanded, { ...view, today }) };
   }
 
   /** `anchor` is the node that stays where it is. */
@@ -260,7 +242,7 @@
       return words.every((word) => title.includes(word));
     });
     // With every parent open, only what the filters hide is missing.
-    const within = new Set(build(project, data.byUid, data.byUid.keys(), data.today).nodes.map(({ id }) => id));
+    const within = new Set(buildByUid(project, data.byUid, data.byUid.keys(), { ...view, today: data.today }).nodes.map(({ id }) => id));
     const matches = all.flatMap(([id]) => (within.has(id) ? [id] : []));
     const shown = new Set(graph.nodes.map(({ id }) => id));
     const holding = new Set<string>();
@@ -282,8 +264,8 @@
     if (!search) return "";
     const { matches, hidden } = search;
     const at = current === null ? -1 : matches.indexOf(current);
-    const count = at < 0 ? (matches.length ? `${matches.length} found` : hidden ? "" : "None found") : `${at + 1} of ${matches.length}`;
-    return [count, hidden ? `${hidden} filtered out` : ""].filter(Boolean).join(", ");
+    const count = at < 0 ? (matches.length ? plural(matches.length, "{n} found", "{n} found") : hidden ? "" : t("None found")) : t("{position} of {total}", { position: at + 1, total: matches.length });
+    return [count, hidden ? plural(hidden, "{n} filtered out", "{n} filtered out") : ""].filter(Boolean).join(", ");
   });
 
   function nextMatch(back: boolean): void {
@@ -338,8 +320,8 @@
     const { rollup, blockers, dependents } = chosen;
     return [
       plainTitle(chosen.task.parsed.title),
-      shown?.inProgress ? "In progress" : STATES.find(([state]) => state === ui.stateOf(chosen))?.[1],
-      shown?.overdue && "Overdue",
+      shown?.inProgress ? t("In progress") : STATES.find(([state]) => state === ui.stateOf(chosen))?.[1],
+      shown?.overdue && t("Overdue"),
       shown?.expandable && plural(rollup.childTotal, "{done} of {n} subtask done", "{done} of {n} subtasks done", { done: rollup.childDone }),
       shown?.expandable && (shown.expanded ? t("Expanded") : t("Collapsed")),
       blockers.length > 0 && plural(blockers.length, "Waits on {n} task", "Waits on {n} tasks"),
@@ -349,6 +331,11 @@
       .join(". ");
   });
 </script>
+
+{#snippet withCode(text: string, code: string)}
+  {const [before, after] = $derived(text.split("{example}"))}
+  {before}<code>{code}</code>{after}
+{/snippet}
 
 <div class={["graph", { touch: Platform.isMobile }]} bind:this={root}>
   <Toolbar
@@ -375,7 +362,7 @@
       <div
         class="region"
         role="application"
-        aria-label={project ? `Graph of ${project.name}` : "Project graph"}
+        aria-label={project ? t("Graph of {project}", { project: project.name }) : t("Project graph")}
         aria-describedby={`${uid}-help`}
         tabindex="0"
         data-ignore-swipe="true"
@@ -386,36 +373,29 @@
         <div class="surface" bind:this={surface}></div>
       </div>
       <p class="hidden" id={`${uid}-help`}>
-        Arrow keys move along the dependencies, Space shows or hides subtasks, X marks a task as done, Enter opens the details, Escape closes them.
-        Plus, minus and 0 zoom.
+        {t("Arrow keys move along the dependencies, Space shows or hides subtasks, X marks a task as done, Enter opens the details, Escape closes them. Plus, minus and 0 zoom.")}
       </p>
       <p class="hidden" role="status">{spoken}</p>
       {#if !graph.nodes.length}
         <div class="empty">
           {#if !data.projects.length}
-            <p class="empty-title">No projects yet</p>
-            <p>Run the command “New project” to create one, or add a line like <code>project:: my-project</code> to a note.</p>
+            <p class="empty-title">{t("No projects yet")}</p>
+            <p>{@render withCode(t("Run the command “{command}” to create one, or add a line like {example} to a note.", { command: t("New project") }), "project:: my-project")}</p>
           {:else if !project}
-            <p class="empty-title">Project not found</p>
-            <p>No note has the project ID “{view.project}”. Choose another project above.</p>
+            <p class="empty-title">{t("Project not found")}</p>
+            <p>{t("No note has the project ID “{id}”. Choose another project above.", { id: view.project ?? "" })}</p>
           {:else if !data.byUid.size}
-            <p class="empty-title">No tasks yet</p>
-            <p>Add a checkbox like <code>- [ ] First task</code> to the note of this project.</p>
+            <p class="empty-title">{t("No tasks yet")}</p>
+            <p>{@render withCode(t("Add a checkbox like {example} to the note of this project."), "- [ ] First task")}</p>
           {:else}
-            <p class="empty-title">Every task is hidden</p>
-            <p>All tasks in this project are done or cancelled.</p>
-            <button type="button" onclick={() => change({ showDone: true, showCancelled: true })}>Show all tasks</button>
+            <p class="empty-title">{t("Every task is hidden")}</p>
+            <p>{t("All tasks in this project are done or cancelled.")}</p>
+            <button type="button" onclick={() => change({ showDone: true, showCancelled: true })}>{t("Show all tasks")}</button>
           {/if}
         </div>
       {/if}
       {#if data.byUid.size}
-        <ul class="legend" aria-label="Legend">
-          {#each STATES as [state, name] (state)}
-            <li><Mark {state} />{name}<span class="count">{graph.counts[state]}</span></li>
-          {/each}
-          <li><Mark state="next" inProgress />In progress</li>
-          <li><span class="overdue"></span>Overdue</li>
-        </ul>
+        <Legend counts={graph.counts} />
       {/if}
     </div>
     {#if panel && chosen && project && selected !== null}
@@ -451,7 +431,9 @@
     min-width: 0;
     min-height: 0;
   }
+  /* Its label is for screen readers; Obsidian would show it as a tooltip. */
   .region {
+    --no-tooltip: true;
     position: relative;
     flex: 1;
     min-height: 0;
@@ -492,35 +474,6 @@
     color: var(--text-normal);
     font-size: var(--font-ui-medium);
     font-weight: var(--font-semibold);
-  }
-  .legend {
-    position: relative;
-    flex: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--size-4-1) var(--size-4-4);
-    margin: 0;
-    padding: var(--size-4-2) var(--size-4-3);
-    border-top: 1px solid var(--background-modifier-border);
-    color: var(--text-muted);
-    font-size: var(--font-ui-smaller);
-    list-style: none;
-  }
-  .legend li {
-    display: flex;
-    align-items: center;
-    gap: var(--size-4-1);
-    margin: 0;
-  }
-  .count {
-    color: var(--text-normal);
-    font-variant-numeric: tabular-nums;
-  }
-  .overdue {
-    width: 14px;
-    height: 11px;
-    border: 2px solid var(--color-red);
-    border-radius: 3px;
   }
   @container (max-width: 600px) {
     .body {

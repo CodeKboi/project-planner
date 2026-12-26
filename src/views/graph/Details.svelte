@@ -1,6 +1,7 @@
 <!-- One task beside the graph. Every change is written at once; typed text when the field is left or on Enter. -->
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
+  import { t } from "../../lib/i18n";
   import { effectiveBlockers } from "../../lib/tree";
   import type { FieldEdits, FieldKey, Priority, Project, Status, TaskNode } from "../../lib/types";
   import { splitNames } from "../../ui/EditTaskModal";
@@ -25,10 +26,10 @@
   const uid = $props.id();
 
   const DATES = [
-    ["start", "Start"],
-    ["end", "End"],
-    ["due", "Due"],
-    ["scheduled", "Scheduled"],
+    ["start", t("Start")],
+    ["end", t("End")],
+    ["due", t("Due")],
+    ["scheduled", t("Scheduled")],
   ] as const;
   type Field = "title" | (typeof DATES)[number][0] | "progress" | "people" | "hours";
 
@@ -102,7 +103,7 @@
     const text = tidy(key, draft.text);
     if (text === draft.was || text === noted[key]) return void discard(key);
     if (key === "title" && !text) {
-      draft.problem = "Enter some text for the task.";
+      draft.problem = t("Enter some text for the task.");
       return;
     }
     const saved = await save(key, text);
@@ -113,7 +114,7 @@
     } else if (saved || normal(key, text) === normal(key, noted[key])) discard(key);
     else after.problem = UNSAVED;
   }
-  const UNSAVED = "Not saved. Press Enter to try again, or Escape to go back to what the note says.";
+  const UNSAVED = t("Not saved. Press Enter to try again, or Escape to go back to what the note says.");
   const normal = (key: Field, text: string) => (key === "people" ? splitNames(text).join() : text);
 
   function onFieldKey(event: KeyboardEvent, key: Field): void {
@@ -131,7 +132,7 @@
   }
   /** A date with only some of its parts filled in reads as empty, and typing it isn't reported. */
   function checkDate({ value, validity }: HTMLInputElement, key: Field): void {
-    if (validity.badInput && key !== "hours") type(key, value, "This date isn’t complete, so it isn’t saved.");
+    if (validity.badInput && key !== "hours") type(key, value, t("This date isn’t complete, so it isn’t saved."));
   }
   function onDate(event: Event & { currentTarget: HTMLInputElement }, key: (typeof DATES)[number][0]): void {
     type(key, event.currentTarget.value);
@@ -140,7 +141,7 @@
   }
   function onHours(event: Event & { currentTarget: HTMLInputElement }): void {
     const { value, validity } = event.currentTarget;
-    type("hours", value, validity.valid ? "" : "Enter a number of 0 or more.");
+    type("hours", value, validity.valid ? "" : t("Enter a number of 0 or more."));
   }
 
   /* The arrow keys report every step as a change, so those wait until the keys have rested. */
@@ -221,7 +222,7 @@
 {#snippet hint(key: FieldKey)}
   {const raw = $derived(unreadable(key))}
   {#if raw !== undefined}
-    <p class="hint warning">The note says “{raw}”, which can’t be read. It stays as it is unless you change this field.</p>
+    <p class="hint warning">{t("The note says “{text}”, which can’t be read. It stays as it is unless you change this field.", { text: raw })}</p>
   {/if}
 {/snippet}
 {#snippet problem(key: Field)}
@@ -236,14 +237,14 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="details" aria-label={`Details of ${plainTitle(parsed.title)}`} tabindex="-1" bind:this={root} onkeydown={onKey}>
+<section class="details" aria-label={t("Details of {task}", { task: plainTitle(parsed.title) })} tabindex="-1" bind:this={root} onkeydown={onKey}>
   <header>
     <span class="title-box"><StatusBox {node} labelledby={`${uid}-title`} onclick={() => void setStatus(id, tickOf)} /></span>
     <textarea
       id={`${uid}-title`}
       class="title"
       rows="1"
-      aria-label="Title"
+      aria-label={t("Title")}
       value={shown("title")}
       bind:this={titleInput}
       oninput={(event) => type("title", event.currentTarget.value)}
@@ -256,25 +257,25 @@
     <button
       type="button"
       class={["clickable-icon", "star", { on: fields.starred }]}
-      aria-label="Starred"
+      aria-label={t("Starred")}
       aria-pressed={fields.starred ?? false}
       onclick={() => void run(task.path, id, (now) => actions.setFields(task.path, now, { starred: now.task.parsed.fields.starred ? null : true }))}
       {@attach icon("star")}
     ></button>
-    <button type="button" class="clickable-icon" aria-label="Close details" onclick={close} {@attach icon("x")}></button>
+    <button type="button" class="clickable-icon" aria-label={t("Close details")} onclick={close} {@attach icon("x")}></button>
   </header>
   {@render problem("title")}
-  {#if !parsed.title}<p class="hint">This task has no text yet.</p>{/if}
+  {#if !parsed.title}<p class="hint">{t("This task has no text yet.")}</p>{/if}
 
   {#if warnings.length}
-    <ul class="warnings" aria-label="Warnings">
+    <ul class="warnings" aria-label={t("Warnings")}>
       {#each warnings as warning, i (i)}<li>{warning.message}</li>{/each}
     </ul>
   {/if}
 
   <div class="grid">
     <div>
-      <label for={`${uid}-status`}>Status</label>
+      <label for={`${uid}-status`}>{t("Status")}</label>
       <select
         id={`${uid}-status`}
         class="dropdown"
@@ -288,7 +289,7 @@
       </select>
     </div>
     <div>
-      <label for={`${uid}-priority`}>Priority</label>
+      <label for={`${uid}-priority`}>{t("Priority")}</label>
       <select
         id={`${uid}-priority`}
         class="dropdown"
@@ -298,7 +299,7 @@
           void choose(currentTarget, () => setFields({ priority }), () => fields.priority ?? "");
         }}
       >
-        <option value="">None</option>
+        <option value="">{t("None")}</option>
         {#each Object.entries(PRIORITIES) as [value, { label }] (value)}<option {value}>{label}</option>{/each}
       </select>
       {@render hint("priority")}
@@ -326,14 +327,19 @@
     {/each}
   </div>
   {#if inNote.start && inNote.end && inNote.end < inNote.start}
-    <p class="hint warning">The end date is before the start date.</p>
+    <p class="hint warning">{t("The end date is before the start date.")}</p>
   {/if}
   {#if rollup.datesRolledUp}
-    <p class="hint">Dates from subtasks: {rollup.start ?? "no start"} to {rollup.end ?? "no end"}</p>
+    {const { start = "", end = "" } = $derived(rollup)}
+    <p class="hint">
+      {#if !end}{t("Dates from subtasks: {start} to no end", { start })}
+      {:else if !start}{t("Dates from subtasks: no start to {end}", { end })}
+      {:else}{t("Dates from subtasks: {start} to {end}", { start, end })}{/if}
+    </p>
   {/if}
 
   <div class="field">
-    <label for={`${uid}-progress`}>Progress</label>
+    <label for={`${uid}-progress`}>{t("Progress")}</label>
     <div class="row">
       <input
         id={`${uid}-progress`}
@@ -343,20 +349,20 @@
         max="100"
         step="1"
         value={shown("progress") || "0"}
-        aria-valuetext={shown("progress") ? `${shown("progress")}%` : "Not set"}
+        aria-valuetext={shown("progress") ? `${shown("progress")}%` : t("Not set")}
         onpointerdown={() => (typing = false)}
         onkeydown={(event) => onFieldKey(event, "progress")}
         oninput={(event) => type("progress", event.currentTarget.value)}
         onchange={onSlider}
         onblur={saveProgress}
       />
-      <span class="value">{shown("progress") ? `${shown("progress")}%` : "Not set"}</span>
+      <span class="value">{shown("progress") ? `${shown("progress")}%` : t("Not set")}</span>
       {#if inNote.progress}
-        <button type="button" class="clickable-icon" aria-label="Clear progress" onclick={() => void setFields({ progress: null })} {@attach icon("x")}></button>
+        <button type="button" class="clickable-icon" aria-label={t("Clear progress")} onclick={() => void setFields({ progress: null })} {@attach icon("x")}></button>
       {/if}
     </div>
     {#if rollup.progressRolledUp && rollup.progress !== undefined}
-      <p class="hint">Rolled up from subtasks: {Math.round(rollup.progress)}%</p>
+      <p class="hint">{t("Rolled up from subtasks: {percent}%", { percent: Math.round(rollup.progress) })}</p>
     {/if}
     {@render problem("progress")}
     {@render hint("progress")}
@@ -364,11 +370,11 @@
 
   <div class="grid people">
     <div>
-      <label for={`${uid}-people`}>People</label>
+      <label for={`${uid}-people`}>{t("People")}</label>
       <input
         id={`${uid}-people`}
         type="text"
-        placeholder="Ravi, Ana"
+        placeholder={t("Ravi, Ana")}
         autocomplete="off"
         list={`${uid}-names`}
         value={shown("people")}
@@ -381,7 +387,7 @@
       {@render hint("people")}
     </div>
     <div>
-      <label for={`${uid}-hours`}>Hours</label>
+      <label for={`${uid}-hours`}>{t("Hours")}</label>
       <input
         id={`${uid}-hours`}
         type="number"
@@ -399,7 +405,7 @@
   </div>
 
   <div class="field" role="group" aria-labelledby={`${uid}-blockers`}>
-    <h4 id={`${uid}-blockers`}>Waits on</h4>
+    <h4 id={`${uid}-blockers`}>{t("Waits on")}</h4>
     <ul>
       {#each node.blockers as other (ui.uid(other))}
         {const blocker = $derived(other.task.parsed.fields.id)}
@@ -409,7 +415,7 @@
             <button
               type="button"
               class="clickable-icon"
-              aria-label={`Stop waiting on ${plainTitle(other.task.parsed.title)}`}
+              aria-label={t("Stop waiting on {task}", { task: plainTitle(other.task.parsed.title) })}
               onclick={() => void removeBlocker(blocker)}
               {@attach icon("x")}
             ></button>
@@ -418,23 +424,23 @@
       {/each}
       {#each missing as other (other)}
         <li>
-          <span class="name missing">{other} (not in this note)</span>
-          <button type="button" class="clickable-icon" aria-label={`Stop waiting on ${other}`} onclick={() => void removeBlocker(other)} {@attach icon("x")}></button>
+          <span class="name missing">{t("{id} (not in this note)", { id: other })}</span>
+          <button type="button" class="clickable-icon" aria-label={t("Stop waiting on {task}", { task: other })} onclick={() => void removeBlocker(other)} {@attach icon("x")}></button>
         </li>
       {/each}
       {#each inherited as other (ui.uid(other))}
-        <li>{@render link(other)}<span class="hint">through parent</span></li>
+        <li>{@render link(other)}<span class="hint">{t("through parent")}</span></li>
       {/each}
     </ul>
     {@render hint("dependsOn")}
     <button type="button" class="add" bind:this={addBlocker} onclick={() => void run(task.path, id, (now) => actions.pickDependency(task.path, now))}>
-      <span class="icon" {@attach icon("plus")}></span>Add a task to wait for
+      <span class="icon" {@attach icon("plus")}></span>{t("Add a task to wait for")}
     </button>
   </div>
 
   {#if node.dependents.length}
     <div class="field" role="group" aria-labelledby={`${uid}-dependents`}>
-      <h4 id={`${uid}-dependents`}>Waiting on this</h4>
+      <h4 id={`${uid}-dependents`}>{t("Waiting on this")}</h4>
       <ul>
         {#each node.dependents as other (ui.uid(other))}<li>{@render link(other)}</li>{/each}
       </ul>
@@ -442,7 +448,7 @@
   {/if}
 
   <div class="field" role="group" aria-labelledby={`${uid}-subtasks`}>
-    <h4 id={`${uid}-subtasks`}>Subtasks{#if rollup.childTotal}<span class="hint">{rollup.childDone}/{rollup.childTotal}</span>{/if}</h4>
+    <h4 id={`${uid}-subtasks`}>{t("Subtasks")}{#if rollup.childTotal}<span class="hint">{rollup.childDone}/{rollup.childTotal}</span>{/if}</h4>
     <ul>
       {#each node.children as child (ui.uid(child))}
         {const childId = $derived(ui.uid(child))}
@@ -458,8 +464,8 @@
     </ul>
     <input
       type="text"
-      placeholder="Add subtask"
-      aria-label="Add subtask"
+      placeholder={t("Add subtask")}
+      aria-label={t("Add subtask")}
       enterkeyhint="done"
       bind:this={subtaskInput}
       bind:value={subtask}
@@ -474,10 +480,13 @@
   </div>
 
   <footer>
-    <button type="button" onclick={() => void run(task.path, id, async (now) => (actions.edit(task.path, now), true))}>Edit all fields</button>
-    <button type="button" onclick={() => void run(task.path, id, async (now) => (await actions.jump(task.path, now), true))}>Show in note</button>
+    <button type="button" onclick={() => void run(task.path, id, async (now) => (actions.edit(task.path, now), true))}>{t("Edit all fields")}</button>
+    <button type="button" onclick={() => void run(task.path, id, async (now) => (await actions.jump(task.path, now), true))}>{t("Show in note")}</button>
+    <button type="button" onclick={() => void run(task.path, id, async (now) => (await actions.companion(task.path, now), true))}>
+      {actions.companionOf(project.path, node) ? t("Open companion note") : t("Create companion note")}
+    </button>
     {#if subProjectId !== undefined}
-      <button type="button" onclick={() => ui.showProject(subProjectId)}>Open sub-project graph</button>
+      <button type="button" onclick={() => ui.showProject(subProjectId)}>{t("Open sub-project graph")}</button>
     {/if}
   </footer>
 </section>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import type { Project } from "../../lib/types";
   import { icon } from "../board/ui";
   import type { GraphState } from "./state";
@@ -40,16 +41,16 @@
 <div class="toolbar">
   <select
     class="dropdown"
-    aria-label="Project"
+    aria-label={t("Project")}
     value={view.project ?? ""}
     onchange={(event) => change({ project: event.currentTarget.value })}
   >
-    {#if missing}<option value={view.project}>{view.project} (not found)</option>{/if}
+    {#if missing}<option value={view.project}>{t("{id} (not found)", { id: view.project ?? "" })}</option>{/if}
     {#each projects as { meta, name } (meta.id)}<option value={meta.id}>{name}</option>{/each}
   </select>
   <label>
     <input type="checkbox" checked={view.showDone} onchange={(event) => change({ showDone: event.currentTarget.checked })} />
-    Show done
+    {t("Show done")}
   </label>
   <label>
     <input
@@ -57,13 +58,13 @@
       checked={view.showCancelled}
       onchange={(event) => change({ showCancelled: event.currentTarget.checked })}
     />
-    Show cancelled
+    {t("Show cancelled")}
   </label>
   <span class="search">
     <input
       type="search"
-      placeholder="Search tasks"
-      aria-label="Search tasks. Enter goes to the next match."
+      placeholder={t("Search tasks")}
+      aria-label={t("Search tasks. Enter goes to the next match.")}
       enterkeyhint="search"
       value={query}
       oninput={(event) => search(event.currentTarget.value)}
@@ -72,12 +73,12 @@
     <span class="found" role="status">{found}</span>
   </span>
   <span class="buttons">
-    {@render button("zoom-out", "Zoom out", () => zoom(-1))}
-    {@render button("zoom-in", "Zoom in", () => zoom(1))}
-    {@render button("maximize", "Fit to view", fit)}
+    {@render button("zoom-out", t("Zoom out"), () => zoom(-1))}
+    {@render button("zoom-in", t("Zoom in"), () => zoom(1))}
+    {@render button("maximize", t("Fit to view"), fit)}
     <span class="line"></span>
-    {@render button("refresh-cw", "Refresh", refresh)}
-    {@render button("undo-2", "Undo last planner edit", undo)}
+    {@render button("refresh-cw", t("Refresh"), refresh)}
+    {@render button("undo-2", t("Undo last planner edit"), undo)}
   </span>
 </div>
 

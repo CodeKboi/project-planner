@@ -1,6 +1,7 @@
 import cytoscape, { type Core, type ElementDefinition, type EventObjectNode, type NodeSingular, type StylesheetStyle } from "cytoscape";
 import { layoutGraph } from "../../lib/graph";
 import type { Direction, GraphNode, Placed, TaskGraph } from "../../lib/graphTypes";
+import { t } from "../../lib/i18n";
 import { BADGE, GAP, layoutLabel, LINE_HEIGHT, MARKER, type Measure, type NodeLabel, PAD, TOGGLE } from "./label";
 import { route, toSegments } from "./route";
 import { marker, overdueBadge, readTheme, type Theme, toggle } from "./theme";
@@ -19,8 +20,8 @@ export interface CanvasEvents {
   /** Null for a click on the background. */
   select(id: string | null): void;
   toggle(id: string): void;
-  /** The status marker was clicked. */
-  complete(id: string): void;
+  /** The status marker was clicked. Without this, the marker is a part of the node like any other. */
+  complete?(id: string): void;
 }
 
 /** What is drawn on top of the graph itself. */
@@ -54,9 +55,12 @@ export class GraphCanvas {
   constructor(
     private readonly el: HTMLElement,
     private readonly events: CanvasEvents,
+    /** In a note: the wheel and one finger scroll the note, Ctrl or Cmd with the wheel and two fingers zoom. */
+    inNote = false,
   ) {
     this.theme = readTheme(el);
     this.measure = measureIn(el, this.theme);
+    if (inNote) this.shareGestures();
     this.cy = cytoscape({
       container: el,
       style: stylesheet(this.theme),
@@ -73,7 +77,7 @@ export class GraphCanvas {
     this.cy.on("tap", "node", (event: EventObjectNode) => {
       const id = event.target.id();
       if (this.onToggle(event)) events.toggle(id);
-      else if (this.onMarker(event)) events.complete(id);
+      else if (this.onMarker(event)) events.complete?.(id);
       else events.select(id);
     });
     this.cy.on("mousemove mouseout", "node", (event: EventObjectNode) => {
@@ -85,6 +89,24 @@ export class GraphCanvas {
     this.resizing.observe(el);
   }
 
+  /** Decides what Cytoscape may do with a gesture. Its own listeners come after these, and act on the same event. */
+  private shareGestures(): void {
+    const { el } = this;
+    const first = { capture: true, passive: true };
+    // The note may have moved the canvas without scrolling, and Cytoscape remembers where it was.
+    el.addEventListener("pointerenter", () => this.cy.resize());
+    el.addEventListener("pointerdown", ({ pointerType }) => this.cy.userPanningEnabled(pointerType !== "touch"), first);
+    el.addEventListener("wheel", ({ ctrlKey, metaKey }) => this.cy.userZoomingEnabled(ctrlKey || metaKey), first);
+    el.addEventListener(
+      "touchstart",
+      ({ touches }) => {
+        this.cy.userPanningEnabled(touches.length > 1);
+        this.cy.userZoomingEnabled(touches.length > 1);
+      },
+      first,
+    );
+  }
+
   destroy(): void {
     this.resizing.disconnect();
     this.cy.destroy();
@@ -94,9 +116,9 @@ export class GraphCanvas {
 
   /**
    * Shows a graph. Nodes that were there already move to their new places, seen from `anchor`,
-   * which stays where it is.
+   * which stays where it is. Returns whether the places changed.
    */
-  render(graph: TaskGraph, direction: Direction, anchor: string | null): void {
+  render(graph: TaskGraph, direction: Direction, anchor: string | null): boolean {
     this.graph = graph;
     const labels = new Map(graph.nodes.map((node) => [node.id, layoutLabel(node, this.theme.fontSize, this.measure)]));
     const key = JSON.stringify([
@@ -112,6 +134,7 @@ export class GraphCanvas {
       this.places = this.arrange(anchor);
     }
     this.draw(moved);
+    return moved;
   }
 
   private arrange(anchor: string | null): Map<string, Placed> {
@@ -293,19 +316,36 @@ export class GraphCanvas {
     return { x1, y1, w: x2 - x1, h: y2 - y1 };
   }
 
+  /** The zoom at which the whole graph fits in a space. */
+  private whole(box: { w: number; h: number }, width: number, height = Infinity): number {
+    return Math.min((width - 2 * MARGIN) / box.w, (height - 2 * MARGIN) / box.h);
+  }
+  /** The height the first view needs at the current width. */
+  get idealHeight(): number {
+    const box = this.bounds();
+    if (!box) return 0;
+    return Math.ceil(box.h * Math.max(READABLE, Math.min(1, this.whole(box, this.el.clientWidth))) + 2 * MARGIN);
+  }
+  /** Whether the first view shows the whole graph. */
+  get fits(): boolean {
+    const box = this.bounds();
+    return !box || this.whole(box, this.el.clientWidth, this.el.clientHeight) >= READABLE;
+  }
+
   /** The first view of a graph: all of it, or if that would be too small to read, where the work starts. */
-  showFirst(): void {
+  showFirst(animated = false): void {
     this.toFit = !this.hasSize;
     const box = this.bounds();
     if (this.toFit || !box) return;
     this.cy.stop(true);
     this.cy.resize();
     const [width, height] = [this.el.clientWidth, this.el.clientHeight];
-    const whole = Math.min((width - 2 * MARGIN) / box.w, (height - 2 * MARGIN) / box.h);
-    const zoom = Math.max(READABLE, Math.min(1, whole));
+    const zoom = Math.max(READABLE, Math.min(1, this.whole(box, width, height)));
     const start = (from: number, size: number, room: number) =>
       size * zoom <= room - 2 * MARGIN ? (room - size * zoom) / 2 - from * zoom : MARGIN - from * zoom;
-    this.cy.viewport({ zoom, pan: { x: start(box.x1, box.w, width), y: start(box.y1, box.h, height) } });
+    const pan = { x: start(box.x1, box.w, width), y: start(box.y1, box.h, height) };
+    if (animated) this.move(zoom, pan);
+    else this.cy.viewport({ zoom, pan });
   }
 
   fit(): void {
@@ -313,8 +353,7 @@ export class GraphCanvas {
     const box = this.bounds();
     if (!box) return;
     const [width, height] = [cy.width(), cy.height()];
-    const whole = Math.min((width - 2 * MARGIN) / box.w, (height - 2 * MARGIN) / box.h);
-    const zoom = Math.max(ZOOM.min, Math.min(1.25, whole));
+    const zoom = Math.max(ZOOM.min, Math.min(1.25, this.whole(box, width, height)));
     this.move(zoom, { x: width / 2 - (box.x1 + box.w / 2) * zoom, y: height / 2 - (box.y1 + box.h / 2) * zoom });
   }
 
@@ -372,14 +411,14 @@ export class GraphCanvas {
     if (id === this.hovered) return;
     this.hovered = id;
     const node = this.graph.nodes.find((other) => other.id === id);
-    if (node) this.el.title = node.state === "done" || node.state === "cancelled" ? "Reopen" : "Mark as done";
+    if (node) this.el.title = node.state === "done" || node.state === "cancelled" ? t("Reopen") : t("Mark as done");
     else this.el.removeAttribute("title");
   }
 
   private onMarker({ target, position }: EventObjectNode): boolean {
     const place = this.places.get(target.id());
     const label = this.labels.get(target.id());
-    if (!place || !label) return false;
+    if (!this.events.complete || !place || !label) return false;
     const [x, y] = [position.x - (place.x - place.width / 2), position.y - (place.y - place.height / 2)];
     return x < PAD.x + MARKER + MARKER_REACH && Math.abs(y - label.height / 2) < MARKER / 2 + MARKER_REACH;
   }

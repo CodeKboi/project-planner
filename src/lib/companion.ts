@@ -11,6 +11,12 @@ export const companionName = (title: string): string =>
     .slice(0, 120)
     .trim();
 
+/** Leaves out a link at the end to a note named after the task, as the title would read twice. */
+export function withoutCompanion(title: string): string {
+  const [, text = "", target = ""] = /^(.*\S)\s*\[\[(?:[^\]|]*\/)?([^\]|/]+)\]\]$/.exec(title.trim()) ?? [];
+  return text && companionName(text) === target.trim() ? text : title;
+}
+
 /** Fills in a template. Placeholders it doesn't know stay, as other plugins may use the same notation. */
 export function fillTemplate(template: string, values: { title: string; project: string; date: IsoDate }): string {
   return template.replace(/\{\{\s*(title|project|date)\s*\}\}/gi, (_, key: string) => values[key.toLowerCase() as keyof typeof values]);

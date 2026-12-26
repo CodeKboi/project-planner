@@ -1,4 +1,6 @@
 import type { GraphNode, Size } from "../../lib/graphTypes";
+import { t } from "../../lib/i18n";
+import { withoutCompanion } from "../../lib/companion";
 import { type Token, tokenise } from "../board/inline";
 
 /** Width of a text in the font of the nodes. */
@@ -21,8 +23,8 @@ const flatten = (tokens: Token[]): string =>
       return token.kind === "note" || token.kind === "url" ? token.label : token.text;
     })
     .join("");
-/** A title without its Markdown. */
-export const plainTitle = (title: string): string => flatten(tokenise(title)).replace(/\s+/g, " ").trim() || "Untitled task";
+/** A title without its Markdown, and without a link to a note of the same name. */
+export const plainTitle = (title: string): string => flatten(tokenise(withoutCompanion(title))).replace(/\s+/g, " ").trim() || t("Untitled task");
 
 /** Breaks a text into lines, the last of which ends in an ellipsis if not everything fits. */
 export function wrap(text: string, width: number, lines: number, measure: Measure): string[] {

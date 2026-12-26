@@ -9,6 +9,7 @@ import { SettingsTab } from "./settings/SettingsTab";
 import { FieldSuggest } from "./ui/FieldSuggest";
 import { BOARD_VIEW, BoardView } from "./views/board/BoardView";
 import { GANTT_VIEW, GanttView } from "./views/gantt/GanttView";
+import { registerEmbed } from "./views/graph/embed";
 import { GRAPH_VIEW, GraphView } from "./views/graph/GraphView";
 
 export default class ProjectPlannerPlugin extends Plugin {
@@ -32,6 +33,7 @@ export default class ProjectPlannerPlugin extends Plugin {
     this.addRibbonIcon("workflow", t("Open project graph"), () => void openGraph(this.app, planner));
     this.addCommand({ id: "open-graph", name: t("Open graph"), callback: () => void openGraph(this.app, planner) });
     this.registerView(GANTT_VIEW, (leaf) => new GanttView(leaf, actions, settings));
+    registerEmbed(this, actions, settings);
     this.addRibbonIcon("chart-gantt", t("Open Gantt chart"), () => void openGantt(this.app, planner));
     this.addCommand({ id: "open-gantt", name: t("Open Gantt"), callback: () => void openGantt(this.app, planner) });
     this.addSettingTab(
