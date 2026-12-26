@@ -5,6 +5,7 @@
   import { effectiveBlockers } from "../../lib/tree";
   import type { FieldEdits, FieldKey, Priority, Project, Status, TaskNode } from "../../lib/types";
   import { splitNames } from "../../ui/EditTaskModal";
+  import { unreadable as unreadableIn } from "../../lib/parser";
   import { DATE_LIMITS } from "../../ui/prompts";
   import StatusBox from "../board/StatusBox.svelte";
   import { icon, isClosed, PRIORITIES, STATUSES } from "../board/ui";
@@ -205,11 +206,7 @@
     if (!added && !subtask) subtask = text;
   }
 
-  function unreadable(key: FieldKey): string | undefined {
-    if (!parsed.invalid.includes(key)) return undefined;
-    const field = parsed.segments.find((segment) => segment.kind === "field" && segment.key === key && !segment.valid);
-    return field?.kind === "field" ? field.raw.slice(field.valueStart, field.valueEnd).trim() : "";
-  }
+  const unreadable = (key: FieldKey): string | undefined => unreadableIn(parsed, key);
 
   export function focus(): void {
     root.focus();
@@ -225,7 +222,7 @@
 {#snippet hint(key: FieldKey)}
   {const raw = $derived(unreadable(key))}
   {#if raw !== undefined}
-    <p class="hint warning">{t("The note says “{text}”, which can’t be read. It stays as it is unless you change this field.", { text: raw })}</p>
+    <p class="hint error">{t("The note says “{text}”, which can’t be read. It stays as it is unless you change this field.", { text: raw })}</p>
   {/if}
 {/snippet}
 {#snippet problem(key: Field)}
@@ -348,6 +345,7 @@
         id={`${uid}-progress`}
         type="range"
         class={["slider", { unset: !shown("progress") }]}
+        style:--filled={`${shown("progress") || 0}%`}
         min="0"
         max="100"
         step="1"
@@ -583,6 +581,9 @@
     align-items: center;
     gap: var(--size-4-2);
     min-height: 26px;
+  }
+  .slider::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--interactive-accent) var(--filled), var(--background-modifier-border) var(--filled));
   }
   .slider {
     flex: 1;

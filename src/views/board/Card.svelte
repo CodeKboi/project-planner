@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { BoardFilter, CardField } from "../../lib/boardTypes";
-  import { t } from "../../lib/i18n";
+  import { plural, t } from "../../lib/i18n";
+  import { unreadable as unreadableIn } from "../../lib/parser";
   import Checklist from "./Checklist.svelte";
   import type { Item } from "./drag";
   import Inline from "./Inline.svelte";
@@ -36,7 +37,8 @@
   const waitsFor = $derived(node.blockers.filter((b) => !isClosed(b.task.parsed.status)).map((b) => b.task.parsed.title));
   // An open list without subtasks yet needs a way to close it, whatever the settings say.
   const subtasks = $derived(open || (has("subtasks") && node.children.length > 0));
-  const meta = $derived(showProject || due || priority || people.length > 0 || blocked || subtasks);
+  const unreadable = $derived(parsed.invalid.flatMap((key) => unreadableIn(parsed, key) || key));
+  const meta = $derived(unreadable.length > 0 || showProject || due || priority || people.length > 0 || blocked || subtasks);
 
   function onText(event: MouseEvent): void {
     // With Ctrl or Cmd the card handles it. Links have handled their own clicks.
@@ -101,9 +103,14 @@
 
   {#if meta}
     <div class="meta">
+      {#if unreadable.length}
+        <span class="chip overdue" aria-label={t("The note says “{text}”, which can’t be read.", { text: unreadable.join(", ") })}>
+          <span {@attach icon("triangle-alert")}></span><span class="name">{unreadable.join(", ")}</span>
+        </span>
+      {/if}
       {#if blocked}
         <span class="chip blocked" aria-label={waitsFor.length ? t("Waiting for {tasks}", { tasks: waitsFor.join(", ") }) : t("Waiting for another task")}>
-          <span {@attach icon("lock")}></span>{t("Blocked")}
+          <span {@attach icon("lock")}></span>{waitsFor.length > 1 ? plural(waitsFor.length, "Waits for {n} task", "Waits for {n} tasks") : t("Blocked")}
         </span>
       {/if}
       {#if priority}
@@ -215,14 +222,14 @@
   }
   .bar {
     flex: 1;
-    height: 4px;
+    height: 8px;
     overflow: hidden;
-    border-radius: 2px;
+    border-radius: 4px;
     background: var(--background-modifier-border);
   }
   .bar div {
     height: 100%;
-    border-radius: 2px;
+    border-radius: 4px;
     background: var(--interactive-accent);
   }
   .bar.rolled div {

@@ -8,6 +8,7 @@ import { type Planner, todayIso } from "./planner";
 import type { PlannerSettings } from "./settings/settings";
 import { candidates, EditTaskModal } from "./ui/EditTaskModal";
 import { confirm, confirmChildren, pickOption, promptText } from "./ui/prompts";
+import { completes } from "./writer/apply";
 import { linksCutByMove, textLostByMerge } from "./writer/transfer";
 
 /**
@@ -44,8 +45,38 @@ export class Actions {
     return this.send({ type: "edit", task: this.ref(path, node), text });
   }
 
-  setFields(path: string, node: TaskNode, fields: FieldEdits): Promise<boolean> {
-    return this.send({ type: "edit", task: this.ref(path, node), fields });
+  /** Asks about open subtasks if this completes the task. */
+  async setFields(path: string, node: TaskNode, fields: FieldEdits): Promise<boolean> {
+    const change = await this.askChildren(path, node, completes(node.task.parsed, fields) ? { fields, status: "done" } : { fields });
+    return change ? this.send({ type: "edit", task: this.ref(path, node), ...change }) : false;
+  }
+
+  /** Lets the user choose a parent for a task that isn't nested. */
+  async pickParent(path: string, node: TaskNode): Promise<boolean> {
+    const project = this.planner.store.getProject(path);
+    if (!project) return false;
+    const options = candidates(project, node, "parent")
+      .filter((other) => other !== node.parent)
+      .map((other) => ({ value: other, label: [other.task.parsed.title || t("Untitled task"), other.task.section].filter(Boolean).join(" · ") }));
+    if (!options.length) {
+      new Notice(t("There is no other task it could be part of."));
+      return false;
+    }
+    const parent = await pickOption(this.app, options, t("Search for a parent task"));
+    return parent ? this.send({ type: "setParent", task: this.ref(path, node), parent: this.ref(path, parent) }) : false;
+  }
+  /** Takes a task out of its parent, whether it is nested or linked. */
+  leaveParent(path: string, node: TaskNode): Promise<boolean> {
+    const task = this.ref(path, node);
+    return this.send(node.task.nestedUnder === null ? { type: "setParent", task, parent: null } : { type: "outdent", task });
+  }
+  async askSubtask(path: string, node: TaskNode): Promise<boolean> {
+    const text = await promptText(this.app, {
+      title: t("Add subtask to “{task}”", { task: node.task.parsed.title }),
+      label: t("Task"),
+      validate: (value) => (value ? null : t("Enter some text for the task.")),
+    });
+    return text === null ? false : this.addSubtask(path, node, text);
   }
 
   /** Lets the user choose a task for `node` to wait on, leaving out those that would make a circle. */

@@ -5,7 +5,7 @@ import { subtree } from "./lib/tree";
 import { changedOn, trackActivity } from "./store/activity";
 import type { EditResult, Intent, IsoDate, ListItemRef, PlannerApi, Project, Shift, Status, Task, TaskNode, TaskRef } from "./lib/types";
 import type { PlannerSettings } from "./settings/settings";
-import { ProjectIndex, tickedTasks } from "./store/ProjectIndex";
+import { filledTasks, ProjectIndex, tickedTasks } from "./store/ProjectIndex";
 import { confirm, confirmChildren } from "./ui/prompts";
 import { pathsOf } from "./writer/transfer";
 import { Writer } from "./writer/Writer";
@@ -325,6 +325,16 @@ export class Planner implements PlannerApi {
     if (before && after && before.meta.id !== after.meta.id) void this.followNewId(before.meta.id, after.meta.id);
     const ticked = tickedTasks(before, after);
     if (before && ticked.length) await this.reconcile(before, ticked, queued);
+    if (after) for (const task of filledTasks(before, after)) await this.completeFilled(after.path, task, queued);
+  }
+
+  /** Ticks a task whose progress was set to 100 by hand. */
+  private async completeFilled(path: string, { line, parsed }: Task, queued: boolean): Promise<void> {
+    const open = this.openBelow(path, line);
+    const answer = open ? await confirmChildren(this.app, open) : "only";
+    if (answer === "cancel") return;
+    const intent: Intent = { type: "setStatus", task: { path, line, raw: parsed.raw, id: parsed.fields.id }, status: "done", completeChildren: answer === "all" };
+    await (queued ? this.run(intent, false) : this.enqueue(() => this.run(intent, false)));
   }
 
   /** Sub-projects name their parent by its ID, so a changed one would leave them behind. */

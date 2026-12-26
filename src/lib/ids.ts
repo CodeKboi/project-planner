@@ -18,6 +18,12 @@ export function makeId(text: string, taken: Iterable<string>): string {
   return id;
 }
 
+/** Six letters and digits, with a letter first. */
+export function randomId(): string {
+  const chars = "abcdefghijkmnpqrstuvwxyz23456789";
+  return Array.from({ length: 6 }, (_, i) => chars[Math.floor(Math.random() * (i ? chars.length : 24))]).join("");
+}
+
 /** A whole name as a project ID, numbered if it is taken. */
 export function makeProjectId(name: string, taken: Set<string>): string {
   const base = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";

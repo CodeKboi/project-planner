@@ -242,7 +242,7 @@ describe("acceptDates", () => {
   it("writes the dates and shifts nothing", () => {
     const text = note("- [ ] a 🆔 a ⏱️ 8h", "- [ ] b [id:: b]", "- [ ] c ⛔ a s09");
     expect(runIntent(text, accept(text, "a", "b"), CONTEXT))
-      .toEqual({ text: note("- [ ] a 🆔 a ⏱️ 8h s02 e03", "- [ ] b [id:: b] [start:: 2026-03-03] [end:: 2026-03-04]", "- [ ] c ⛔ a s09") });
+      .toEqual({ text: note("- [ ] a 🆔 a ⏱️ 8h s02 e03", "- [ ] b [id:: b] s03 e04", "- [ ] c ⛔ a s09") });
   });
   it("refuses a task that has got a date since", () => {
     const text = note("- [ ] a 🆔 a", "- [ ] b");

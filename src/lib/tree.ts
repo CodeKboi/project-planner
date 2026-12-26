@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { unreadable } from "./parser";
 import type { IsoDate, Rollup, Task, TaskNode, TaskTree, TaskWarning, WarningKind } from "./types";
 
 type Warn = (kind: WarningKind, node: TaskNode, message: string) => void;
@@ -16,7 +17,7 @@ export function buildTree(tasks: Task[], linked?: Map<number, Rollup>): TaskTree
 
   for (const node of nodes) {
     const { fields, invalid } = node.task.parsed;
-    for (const key of new Set(invalid)) warn("invalid-field", node, t("The {field} value can't be read", { field: key }));
+    for (const key of new Set(invalid)) warn("invalid-field", node, t("The {field} value “{value}” can’t be read", { field: key, value: unreadable(node.task.parsed, key) ?? "" }));
     if (fields.id === undefined) continue;
     if (byId.has(fields.id)) warn("duplicate-id", node, t("ID \"{id}\" is already used in this note", { id: fields.id }));
     else byId.set(fields.id, node);

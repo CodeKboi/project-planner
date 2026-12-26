@@ -19,13 +19,15 @@ const MASK = "\u0001";
 const HIDDEN = /(`+)(?!`)[\s\S]*?[^`]\1(?!`)|!?\[\[[^\]\n]*\]\]|\[[^\][]*\]\([^\s)]*(?:\([^\s)]*\)[^\s)]*)*\)|https?:\/\/\S+/g;
 
 const DATE = String.raw`\d{4}-\d{2}-\d{2}(?!\d)|\d+[-/.]\d[\d\-/.]*`;
+/** A word where a date belongs, as in `📅 tomorrow`, but only among the metadata at the end. Words behind it make it part of the text. */
+const NO_DATE = String.raw`[^\s#^[\]()\u0001\p{Extended_Pictographic}]+(?=\s*(?:$|[#^[(\p{Extended_Pictographic}]))`;
 const ID_LIST = String.raw`[\w-]+(?: *, *[\w-]+)*`;
 /** Emoji forms. Group 1 is the value; the variation selector is optional everywhere. */
 const EMOJI_FIELDS: [FieldKey, string][] = [
-  ["start", `🛫\uFE0F? *(${DATE})`],
-  ["end", `🔚\uFE0F? *(${DATE})`],
-  ["due", `(?:📅|📆|🗓)\uFE0F? *(${DATE})`],
-  ["scheduled", `(?:⏳|⌛)\uFE0F? *(${DATE})`],
+  ["start", `🛫\uFE0F? *(${DATE}|${NO_DATE})`],
+  ["end", `🔚\uFE0F? *(${DATE}|${NO_DATE})`],
+  ["due", `(?:📅|📆|🗓)\uFE0F? *(${DATE}|${NO_DATE})`],
+  ["scheduled", `(?:⏳|⌛)\uFE0F? *(${DATE}|${NO_DATE})`],
   ["created", `➕\uFE0F? *(${DATE})`],
   ["done", `✅\uFE0F? *(${DATE})`],
   ["cancelled", `❌\uFE0F? *(${DATE})`],
@@ -369,4 +371,11 @@ export function insertionLine(text: string, line: number): number {
     if (!blank(lines[at] ?? "") && at + 1 < lines.length && !blank(lines[at + 1] ?? "")) at++;
   }
   return at;
+}
+
+/** What a field that can't be read says in the note. Undefined if the field is fine. */
+export function unreadable(line: ParsedLine, key: FieldKey): string | undefined {
+  if (!line.invalid.includes(key)) return undefined;
+  const segment = line.segments.find((s) => s.kind === "field" && s.key === key && !s.valid);
+  return segment?.kind === "field" ? segment.raw.slice(segment.valueStart, segment.valueEnd).trim() : "";
 }

@@ -39,6 +39,20 @@ export function registerCommands(plugin: Plugin, actions: Actions, settings: () 
     });
 
   plugin.addCommand({ id: "new-project", name: t("New project"), callback: () => void newProject(app, planner, settings()) });
+  plugin.addCommand({
+    id: "fields-to-emoji",
+    name: t("Write fields in this note as emoji"),
+    checkCallback: (checking) => {
+      const path = app.workspace.getActiveFile()?.path;
+      if (path === undefined || !planner.store.getProject(path)) return false;
+      if (!checking) {
+        void planner.dispatch({ type: "fieldsToEmoji", path }).then((result) => {
+          if (result.ok && !result.changed) new Notice(t("There are no Dataview fields to change in this note."));
+        });
+      }
+      return true;
+    },
+  });
   plugin.addCommand({ id: "convert-projects", name: t("Convert old project notes"), callback: () => void convertProjects(app, planner) });
   plugin.addCommand({
     id: "add-task",
@@ -115,7 +129,8 @@ export function registerCommands(plugin: Plugin, actions: Actions, settings: () 
     });
     if (text === null) return;
     const number = text.replace(/[%\s]/g, "");
-    await planner.dispatch({ type: "edit", task, fields: { progress: number ? Number(number) : null } });
+    const node = planner.store.getProject(task.path)?.tree.byLine.get(task.line);
+    if (node) await actions.setFields(task.path, node, { progress: number ? Number(number) : null });
   });
 }
 

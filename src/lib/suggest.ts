@@ -16,6 +16,8 @@ export interface SuggestRequest {
   /** Every task in the note as it is now. Only called when tasks or people are to be listed. */
   tasks: () => Task[];
   today: IsoDate;
+  /** An ID to offer for this task, which nobody has to think about. */
+  randomId?: string;
   settings: Pick<PlannerSettings, "autocomplete" | "autocompleteMinChars" | "syntax">;
 }
 
@@ -203,7 +205,7 @@ class Engine {
     const listed = comma < 0 ? [] : typed.slice(0, comma).split(",").map((item) => item.trim());
     const choices = this.choices(field.key, filter.trimStart(), comma < 0 ? from : itemFrom, listed);
     const suggestions = choices.map((choice) => {
-      if (comma < 0) return this.finish(choice, from);
+      if (comma < 0) return (field.key === "dependsOn" ? this.addToList(choice, from) : null) ?? this.finish(choice, from);
       const space = field.key === "people" ? " " : "";
       return this.finish({ ...choice, text: `${space}${choice.item ?? ""}` }, itemFrom);
     });
@@ -270,7 +272,8 @@ class Engine {
 
   private isOffered({ key }: Field, from: number): boolean {
     const { fields, invalid } = this.without(from);
-    if (key === "end" && fields.start === undefined) return false;
+    // A task can wait on several others.
+    if (key === "dependsOn") return !invalid.includes(key);
     return fields[key] === undefined && !invalid.includes(key);
   }
 
@@ -286,7 +289,7 @@ class Engine {
         return this.finish({ label: field.label, detail: FIELD_EMOJI.starred, text: this.write(from)("starred", true) }, from);
       }
       return {
-        label: field.label,
+        label: field.key === "dependsOn" && this.without(from).fields.dependsOn ? t("Depends on another task") : field.label,
         detail: field.marker ?? PRIORITY_EMOJI.highest,
         from,
         to: this.request.cursor,
@@ -306,7 +309,18 @@ class Engine {
   }
 
   private values({ key }: Field, filter: string, from: number): Suggestion[] {
-    return this.choices(key, filter, from, []).map((choice) => this.finish(choice, from));
+    return this.choices(key, filter, from, []).map((choice) => (key === "dependsOn" ? this.addToList(choice, from) : null) ?? this.finish(choice, from));
+  }
+
+  /** Puts another dependency in the list that the line has, unless each gets its own emoji. */
+  private addToList(choice: Choice, from: number): Suggestion | null {
+    const existing = this.segments.find(({ segment, end }) => segment.kind === "field" && segment.key === "dependsOn" && segment.valid && end <= from);
+    if (existing?.segment.kind !== "field" || choice.item === undefined) return null;
+    const { style, valueEnd } = existing.segment;
+    if (style === "emoji" && this.request.settings.syntax.dependencyFormat === "repeat") return null;
+    const at = existing.start + valueEnd;
+    const between = this.before.slice(at, from).trimEnd();
+    return this.finish({ ...choice, text: `${style === "emoji" ? "," : ", "}${choice.item}${between}` }, at);
   }
 
   private finish({ label, detail, text, assignId }: Choice, from: number): Suggestion {
@@ -340,7 +354,7 @@ class Engine {
       case "parent":
         return this.tasks(key, filter, from, listed).map((task) => ({ ...task, text: write(key, task.item) }));
       case "id":
-        return this.ids(filter, from).map((id) => ({ label: id, text: write(key, id) }));
+        return this.ids(filter, from).map(({ id, detail }) => ({ label: id, detail, text: write(key, id) }));
       case "priority":
         return PRIORITIES.filter(({ value, label }) => [value, label.toLowerCase()].some((text) => text.startsWith(filter.trim())))
           .sort((a, b) => Number(b.value === filter.trim()) - Number(a.value === filter.trim()))
@@ -361,12 +375,16 @@ class Engine {
     }
   }
 
-  /** One made from the task's text. Another can be typed after the emoji; offering that too would get in the way of texts like "Renew id card". */
-  private ids(typed: string, from: number): string[] {
-    const { tasks, lineNumber } = this.request;
+  /** A random one, and one made from the task's text. Another can be typed after the emoji; offering that too would get in the way of texts like "Renew id card". */
+  private ids(typed: string, from: number): { id: string; detail: string }[] {
+    const { tasks, lineNumber, randomId } = this.request;
     const used = tasks().flatMap(({ line, parsed }) => (line === lineNumber ? [] : (parsed.fields.id ?? [])));
     const made = makeId(this.without(from).title, used);
-    return made.startsWith(typed) ? [made] : [];
+    return [
+      // Not while something is typed, which could start like it by chance.
+      ...(randomId !== undefined && !typed && !used.includes(randomId) ? [{ id: randomId, detail: t("Random") }] : []),
+      ...(made.startsWith(typed) ? [{ id: made, detail: t("From the text") }] : []),
+    ];
   }
 
   private dates(filter: string): { label: string; date: IsoDate }[] {

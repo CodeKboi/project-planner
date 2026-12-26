@@ -1,4 +1,4 @@
-import { dataviewKey, FIELD_EMOJI, PRIORITY_EMOJI } from "./fields";
+import { dataviewKey, FIELD_EMOJI, PRIORITY_EMOJI, readValue } from "./fields";
 import { parseLine } from "./parser";
 import type { FieldEdits, FieldKey, FieldSegment, FieldStyle, FieldValues, IsoDate, ParsedLine, Priority, Segment, Status, SyntaxOptions } from "./types";
 
@@ -35,8 +35,9 @@ export function formatField(key: FieldKey, value: Value, style: FieldStyle): str
   return `${FIELD_EMOJI[key]} ${text}${key === "hours" || key === "hoursPerDay" ? "h" : ""}`;
 }
 
-/** The style the line already uses, or the default for a line without metadata. */
+/** The style for a new field: emoji if that is the default, as it is easier to read and edit, else what the line already uses. */
 export function lineStyle(line: ParsedLine, opts: SyntaxOptions): FieldStyle {
+  if (opts.defaultStyle === "emoji") return "emoji";
   const first = line.segments.find((s): s is FieldSegment => s.kind === "field" && s.style !== "bare");
   return first?.style === "dataview" || first?.style === "emoji" ? first.style : opts.defaultStyle;
 }
@@ -237,3 +238,24 @@ export function setTag(raw: string, { from, to }: { from?: string; to?: string }
   }
   return serializeLine({ ...line, segments });
 }
+
+/** The line with its Dataview fields as emoji. What would read differently that way stays as it is. */
+export function fieldsToEmoji(raw: string, opts: SyntaxOptions): string {
+  const line = parseLine(raw, opts.statusChars);
+  if (!line) return raw;
+  let result = raw;
+  for (let i = 0; i < line.segments.length; i++) {
+    const now = parseLine(result, opts.statusChars);
+    const segment = now?.segments[i];
+    if (!now || segment?.kind !== "field" || segment.style !== "dataview" || !segment.valid) continue;
+    const value = readValue(segment.key, segment.raw.slice(segment.valueStart, segment.valueEnd));
+    if (value === undefined || value === false) continue;
+    const segments = [...now.segments];
+    segments[i] = newField(formatField(segment.key, value, "emoji"), segment.key);
+    const next = finish(now, segments, now.title);
+    const read = parseLine(next, opts.statusChars);
+    if (read && read.title === now.title && fieldsOf(read) === fieldsOf(now)) result = next;
+  }
+  return result;
+}
+const fieldsOf = ({ fields, invalid }: ParsedLine) => JSON.stringify([Object.entries(fields).sort(([a], [b]) => a.localeCompare(b)), invalid]);

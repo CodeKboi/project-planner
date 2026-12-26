@@ -27,6 +27,7 @@ export function pathsOf(intent: Intent): string[] {
     case "reconcile":
     case "setParentProject":
     case "convertProject":
+    case "fieldsToEmoji":
     case "acceptDates":
     case "moveMilestone":
       return [intent.path];

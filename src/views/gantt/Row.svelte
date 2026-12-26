@@ -4,6 +4,7 @@
   import StatusBox from "../board/StatusBox.svelte";
   import { icon } from "../board/ui";
   import { titleOf } from "./labels";
+  import type { Shortcut } from "./ui";
   import { barColor } from "./ui";
 
   interface Props {
@@ -21,8 +22,10 @@
     /** Rows of several projects are mixed, so each says which it is from. */
     mixed: boolean;
     tick: () => void;
+    /** Shortcuts at the end of the row, which the menu has as well. */
+    shortcuts: Shortcut[];
   }
-  const { row, index, height, active, hovered, tabbable, moving, grip, mixed, tick }: Props = $props();
+  const { row, index, height, active, hovered, tabbable, moving, grip, mixed, tick, shortcuts }: Props = $props();
   const uid = $props.id();
   const task = $derived(row.kind === "task" ? row : null);
   const status = $derived(task?.node.task.parsed.status);
@@ -69,6 +72,13 @@
       {/if}
       <span class="title">{row.label}</span>
       <span class="count">{row.count}</span>
+    {/if}
+    {#if shortcuts.length && (active || hovered)}
+      <span class="shortcuts">
+        {#each shortcuts as { name, label, run } (name)}
+          <button type="button" class="clickable-icon" tabindex="-1" aria-label={label} onclick={run} {@attach icon(name)}></button>
+        {/each}
+      </span>
     {/if}
   </span>
 </div>
@@ -171,6 +181,17 @@
   }
   .warning.serious {
     color: var(--color-red);
+  }
+  .shortcuts {
+    --no-tooltip: false;
+    flex: none;
+    display: flex;
+    margin-inline-start: auto;
+  }
+  .shortcuts button {
+    height: auto;
+    padding: 3px;
+    --icon-size: 14px;
   }
   .grip {
     flex: none;

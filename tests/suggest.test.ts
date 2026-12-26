@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { randomId } from "../src/lib/ids";
 import { parseNote } from "../src/lib/parser";
 import { isInCodeBlock, suggest, type Suggestion } from "../src/lib/suggest";
 import { DEFAULT_SYNTAX, type SyntaxOptions } from "../src/lib/types";
@@ -40,7 +41,7 @@ const labels = (marked: string, options?: Options) => at(marked, options).labels
 describe("fields after a space", () => {
   it("offers fields once the text is long enough", () => {
     expect(labels("- [ ] Weld |")).toEqual([
-      "Due", "Start", "Scheduled", "Depends on", "Parent", "ID", "Priority", "Progress", "People", "Hours", "Starred",
+      "Due", "Start", "End", "Scheduled", "Depends on", "Parent", "ID", "Priority", "Progress", "People", "Hours", "Starred",
     ]);
     expect(labels("- [ ] We |")).toEqual([]);
     expect(labels("- [ ] We |", { minChars: 2 })).not.toEqual([]);
@@ -74,7 +75,7 @@ describe("fields after a space", () => {
     expect(at("- [ ] Weld d|").pick("Due")).toBe("- [ ] Weld 📅 |");
     expect(labels("- [ ] Weld 📅 |")).toContain("Tomorrow");
     expect(at("- [ ] Weld |").pick("Priority")).toBe("- [ ] Weld prio |");
-    expect(at("- [ ] Weld [id:: a] |").pick("Due")).toBe("- [ ] Weld [id:: a] due |");
+    expect(at("- [ ] Weld [id:: a] |").pick("Due")).toBe("- [ ] Weld [id:: a] 📅 |");
     expect(at("- [ ] Weld | frame").pick("Depends on")).toBe("- [ ] Weld after | frame");
     expect(at("- [ ] Weld |").list.find((s) => s.label === "Due")?.continues).toBe(true);
     expect(at("- [ ] Weld |").pick("Starred")).toBe("- [ ] Weld ⭐ |");
@@ -138,17 +139,16 @@ describe("dates", () => {
     expect(labels("- [ ] Weld overdue|")).toEqual([]);
   });
 
-  it("needs a start for an end, and never repeats a field", () => {
-    // Just a word here, so the space offers the fields as usual.
-    expect(labels("- [ ] Weld end |")).not.toContain("Today");
+  it("offers an end with and without a start, and never repeats a field", () => {
+    expect(labels("- [ ] Weld end |")).toContain("Today");
     expect(labels("- [ ] Weld 🛫 2026-03-05 end |")).toContain("Today");
     expect(labels("- [ ] Weld 📅 2026-03-06 due |")).not.toContain("Today");
     expect(labels("- [ ] Weld 📅 2026-03-06 📅 |")).toEqual([]);
   });
 
   it("keeps the line's style and adds a space only where needed", () => {
-    expect(at("- [ ] Weld [id:: a] due fri|").pick("Fri")).toBe("- [ ] Weld [id:: a] [due:: 2026-03-06] |");
-    expect(at("- [ ] Weld [id:: a] 📅 fri|").pick("Fri")).toBe("- [ ] Weld [id:: a] [due:: 2026-03-06] |");
+    expect(at("- [ ] Weld [id:: a] due fri|").pick("Fri")).toBe("- [ ] Weld [id:: a] 📅 2026-03-06 |");
+    expect(at("- [ ] Weld [id:: a] 📅 fri|", { syntax: { defaultStyle: "dataview" } }).pick("Fri")).toBe("- [ ] Weld [id:: a] [due:: 2026-03-06] |");
     expect(at("- [ ] Weld due |", { syntax: { defaultStyle: "dataview" } }).pick("Today")).toBe(
       "- [ ] Weld [due:: 2026-03-04] |",
     );
@@ -191,7 +191,16 @@ describe("dependencies and parents", () => {
     expect(at("- [ ] Ride after wel|", { syntax: { dependencyFormat: "dataview" } }).pick("Weld frame")).toBe(
       "- [ ] Ride [dependsOn:: frame] |",
     );
-    expect(at("- [ ] Ride ⛔ frame ⛔ cu|").pick("Cut tubes")).toBe("- [ ] Ride ⛔ frame ⛔ cut |");
+    expect(at("- [ ] Ride ⛔ frame ⛔ cu|", { syntax: { dependencyFormat: "repeat" } }).pick("Cut tubes")).toBe("- [ ] Ride ⛔ frame ⛔ cut |");
+  });
+
+  it("adds another dependency to the ones that are there", () => {
+    expect(labels("- [ ] Ride ⛔ frame |")).toContain("Depends on another task");
+    expect(at("- [ ] Ride ⛔ frame |").pick("Depends on another task")).toBe("- [ ] Ride ⛔ frame ⛔ |");
+    expect(at("- [ ] Ride ⛔ frame ⛔ |").pick("Cut tubes")).toBe("- [ ] Ride ⛔ frame,cut |");
+    expect(at("- [ ] Ride ⛔ frame 📅 2026-03-06 after cu|").pick("Cut tubes")).toBe("- [ ] Ride ⛔ frame,cut 📅 2026-03-06 |");
+    expect(at("- [ ] Ride [dependsOn:: frame] after cu|").pick("Cut tubes")).toBe("- [ ] Ride [dependsOn:: frame, cut] |");
+    expect(labels("- [ ] Ride ⛔ frame ⛔ |")).not.toContain("Weld frame");
   });
 
   it("never offers itself or a task that already waits on it", () => {
@@ -253,7 +262,7 @@ describe("trigger mode", () => {
     expect(at("- [ ] Weld @du|", options).pick("Due")).toBe("- [ ] Weld @due |");
     expect(at("- [ ] Weld @due |", options).pick("Today")).toBe("- [ ] Weld 📅 2026-03-04 |");
     expect(at("- [ ] Weld @after paint fr|", options).pick("Paint frame")).toBe("- [ ] Weld ⛔ paint-frame |");
-    expect(labels("- [ ] Weld @end|", options)).toEqual([]);
+    expect(labels("- [ ] Weld @end|", options)).toContain("Today");
   });
 });
 
@@ -286,6 +295,20 @@ describe("IDs", () => {
     expect(offered).toHaveLength(1);
     expect(pick(offered[0] ?? "")).toBe("- [ ] Weld the frame 🆔 weld-frame |");
     expect(at("- [ ] Weld the frame 🆔 w|").pick("weld-frame")).toBe("- [ ] Weld the frame 🆔 weld-frame |");
+  });
+  it("can be random", () => {
+    const line = "- [ ] Weld the frame 🆔 ";
+    const ask = (marked: string, randomId: string) => {
+      const typed = line + marked;
+      return suggest({
+        line: typed, lineNumber: 1, cursor: typed.length, tasks: () => parseNote(`- [ ] a 🆔 taken1\n${typed}`).tasks, today: TODAY, randomId,
+        settings: { autocomplete: "auto", autocompleteMinChars: 3, syntax: DEFAULT_SYNTAX },
+      }).map(({ label }) => label);
+    };
+    expect(ask("", "k3x9af")).toEqual(["k3x9af", "weld-frame"]);
+    expect(ask("", "taken1")).toEqual(["weld-frame"]);
+    expect(ask("w", "wx9af2")).toEqual(["weld-frame"]);
+    expect(randomId()).toMatch(/^[a-z][a-z0-9]{5}$/);
   });
   it("differ from those of other tasks, and stay out of the way of other words", () => {
     expect(labels("- [ ] Cut 🆔 |")).toEqual(["cut-2"]);

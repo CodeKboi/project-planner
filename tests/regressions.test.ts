@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { convertHeader, insertionLine, parseLine, parseNote, parseProjectMeta } from "../src/lib/parser";
-import { serializeLine, setFields } from "../src/lib/serializer";
+import { fieldsToEmoji, serializeLine, setFields } from "../src/lib/serializer";
 import { byteLength, companionName } from "../src/lib/companion";
 import { addDays, shiftDate } from "../src/lib/dates";
 import { DEFAULT_SETTINGS, readSettings } from "../src/settings/settings";
 import { resizedFields } from "../src/views/gantt/drag";
-import { DEFAULT_SYNTAX, type Intent, type TaskRef } from "../src/lib/types";
+import { buildTree } from "../src/lib/tree";
+import { DEFAULT_SYNTAX, type Intent, type Project, type TaskRef } from "../src/lib/types";
+import { filledTasks } from "../src/store/ProjectIndex";
 import { textLostByMerge } from "../src/writer/transfer";
 import { Writer } from "../src/writer/Writer";
 
@@ -121,7 +123,7 @@ describe("fields", () => {
     }
   });
   it("can be read back when names have brackets", () => {
-    const raw = set("- [ ] a [due:: 2026-03-10]", { people: ["Ana [HR]", "Bo"] });
+    const raw = setFields("- [ ] a [due:: 2026-03-10]", { people: ["Ana [HR]", "Bo"] }, { ...DEFAULT_SYNTAX, defaultStyle: "dataview" });
     expect(parseLine(raw)?.fields.people).toEqual(["Ana (HR)", "Bo"]);
   });
 });
@@ -226,5 +228,60 @@ describe("two boxes on one line", () => {
     const text = "- [ ] - [ ] Order paint\n    - [ ] sub";
     const items = [{ line: 0, parent: -0, task: " " }, { line: 0, parent: 0, task: " " }, { line: 1, parent: 0, task: " " }];
     for (const list of [items, undefined]) expect(parseNote(text, list).tasks.map(({ line, nestedUnder }) => [line, nestedUnder])).toEqual([[0, null], [1, 0]]);
+  });
+});
+
+describe("a date that is none", () => {
+  const read = (raw: string) => {
+    const { title = "", invalid = [] } = parseLine(raw) ?? {};
+    return [title, ...invalid];
+  };
+  it("is flagged among the fields, and stays text elsewhere", () => {
+    expect(read("- [ ] Give 40% off 📅 dfdf")).toEqual(["Give 40% off", "due"]);
+    expect(read("- [ ] a 🛫 soon 🔚 later #x\r")).toEqual(["a #x", "start", "end"]);
+    expect(read("- [ ] 📅 party planning")).toEqual(["📅 party planning"]);
+    expect(read("- [ ] a ✅ yes")).toEqual(["a ✅ yes"]);
+    expect(read("- [ ] a 📅")).toEqual(["a 📅"]);
+    expect(setFields("- [ ] a 📅 dfdf ^b", { due: "2026-03-01" }, DEFAULT_SYNTAX)).toBe("- [ ] a 📅 2026-03-01 ^b");
+  });
+});
+
+describe("Dataview fields as emoji", () => {
+  const convert = (raw: string) => fieldsToEmoji(raw, DEFAULT_SYNTAX);
+  it("read the same afterwards", () => {
+    expect(convert("- [ ] Tent [due:: 2027-01-23] [priority:: high] #x ^b")).toBe("- [ ] Tent 📅 2027-01-23 ⏫ #x ^b");
+    expect(convert("- [ ] A [id:: a] (dependsOn:: b, c) [hours:: 4] [starred:: true]\r")).toBe("- [ ] A 🆔 a ⛔ b,c ⏱️ 4h ⭐\r");
+    expect(parseLine(convert("- [ ] A [people:: Ana, Ravi] and more"))).toMatchObject({ title: "A and more", fields: { people: ["Ana", "Ravi"] } });
+  });
+  it("leaves what can't be written that way, and other plugins' fields", () => {
+    for (const raw of ["- [ ] A [people:: Ana (HR)]", "- [ ] A [due:: soon]", "- [ ] A [cost:: 5]", "- [ ] A 📅 2027-01-01", "text [due:: 2027-01-01]"]) expect(convert(raw)).toBe(raw);
+  });
+  it("can be undone", async () => {
+    const after = await run({ [A]: "---\nproject: a\n---\n- [ ] a [due:: 2027-01-23]\ntext [due:: 2027-01-23]\n" }, () => ({ type: "fieldsToEmoji", path: A }));
+    expect(after[A]).toBe("---\nproject: a\n---\n- [ ] a 📅 2027-01-23\ntext [due:: 2027-01-23]\n");
+  });
+});
+
+describe("progress of 100", () => {
+  const set = (progress: number, more = {}) => (): Intent => ({ type: "edit", task: ref("a"), fields: { progress }, ...more });
+  it("completes the task, and its parent with the last one", async () => {
+    expect((await run({ [A]: "- [/] a 📊 40" }, set(100)))[A]).toBe("- [x] a 📊 100 ✅ 2026-03-10");
+    expect((await run({ [A]: "- [ ] p\n\t- [ ] a" }, set(100)))[A]).toBe("- [x] p ✅ 2026-03-10\n\t- [x] a ✅ 2026-03-10 📊 100");
+  });
+  it("doesn't for less, or against a status that is chosen as well", async () => {
+    expect((await run({ [A]: "- [/] a 📊 40" }, set(99)))[A]).toBe("- [/] a 📊 99");
+    expect((await run({ [A]: "- [ ] a 📊 40" }, set(100, { status: "in-progress" })))[A]).toBe("- [/] a 📊 100");
+    expect((await run({ [A]: "- [-] a 📊 40" }, set(100)))[A]).toBe("- [-] a 📊 100");
+  });
+  it("counts when typed, but not for a task that was reopened", () => {
+    const project = (text: string): Project => {
+      const note = parseNote(text);
+      return { path: A, meta: { id: "a" }, name: "a", note, tree: buildTree(note.tasks), subProjects: new Map() };
+    };
+    const filled = (before: string, after: string) => filledTasks(project(before), project(after)).map(({ parsed }) => parsed.title);
+    expect(filled("- [ ] a 📊 40\n- [ ] b", "- [ ] a 📊 100\n- [ ] b 📊 100")).toEqual(["a", "b"]);
+    expect(filled("- [x] a 📊 100", "- [ ] a 📊 100")).toEqual([]);
+    expect(filled("- [ ] a 📊 100", "- [ ] a 📊 100 📅 2026-03-01")).toEqual([]);
+    expect(filled("- [ ] b", "- [ ] a 📊 100\n- [ ] b")).toEqual([]);
   });
 });

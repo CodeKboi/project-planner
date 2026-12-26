@@ -1,3 +1,4 @@
+import { completes } from "../writer/apply";
 import { parseNote, parseProjectMeta } from "../lib/parser";
 import { buildTree, projectRollup } from "../lib/tree";
 import type { ListItemRef, Project, Rollup, Status, Task, TaskNode, TaskStore } from "../lib/types";
@@ -137,4 +138,14 @@ export function tickedTasks(before: Project | undefined, after: Project | undefi
     return previous && previous.parsed.status !== task.parsed.status ? [{ task, was: previous.parsed.status, title: previous.parsed.title }] : [];
   });
   return changed.every(({ task, title }) => task.parsed.title === title) ? changed.map(({ task, was }) => ({ task, was })) : [];
+}
+
+/** Open tasks whose progress was raised to 100 by hand. Not if lines were added or removed. */
+export function filledTasks(before: Project | undefined, after: Project | undefined): Task[] {
+  const [old, now] = [before?.note.tasks, after?.note.tasks];
+  if (!old || !now || old.length !== now.length) return [];
+  return now.filter((task, i) => {
+    const previous = old[i]?.parsed;
+    return previous?.title === task.parsed.title && previous.status === task.parsed.status && completes(previous, { progress: task.parsed.fields.progress });
+  });
 }

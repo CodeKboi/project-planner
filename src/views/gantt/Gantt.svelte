@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { QuickAddModal } from "../../ui/QuickAddModal";
   import { Menu, moment, Notice, Platform } from "obsidian";
   import { flushSync, onMount, untrack } from "svelte";
   import { buildGantt } from "../../lib/gantt";
@@ -19,7 +20,7 @@
   import { dayOf, drawnSpan, extentFor, firstDay, fitPx, headerCells, isoOf, type Span, tierOf, weekends, ZOOM_PX } from "./scale";
   import { type GanttState, isSaved, LIST, type SavedRow, saveRow } from "./state";
   import Toolbar from "./Toolbar.svelte";
-  import { barColor, type GanttHost } from "./ui";
+  import { barColor, type GanttHost, type Shortcut } from "./ui";
 
   const { host, initial }: { host: GanttHost; initial: GanttState } = $props();
   const { actions, app } = untrack(() => host);
@@ -864,6 +865,27 @@
     if (row?.kind === "task" && !onBox && part !== "toggle") edit(row);
   }
 
+  /** What builds up a plan: subtasks, dependencies and parents. */
+  function shortcutsOf(row: GanttRow): Shortcut[] {
+    if (row.kind === "group") {
+      const { project } = row;
+      if (!project || row.level) return [];
+      return [{ name: "plus", label: t("Add task to {project}", { project: project.name }), run: () => new QuickAddModal(app, actions.planner, project.path).open() }];
+    }
+    const { path } = row.project;
+    return [
+      { name: "plus", label: t("Add subtask"), run: () => void addSubtask(row) },
+      { name: "link", label: t("Wait on another task"), run: () => void run(row, (node) => actions.pickDependency(path, node)) },
+      row.node.parent
+        ? { name: "corner-left-up", label: t("Take out of its parent"), run: () => void run(row, (node) => actions.leaveParent(path, node)) }
+        : { name: "list-tree", label: t("Make it a subtask"), run: () => void run(row, (node) => actions.pickParent(path, node)) },
+    ];
+  }
+  async function addSubtask(row: TaskRow): Promise<void> {
+    if (row.expandable && row.collapsed) toggle(row);
+    await run(row, (node) => actions.askSubtask(row.project.path, node));
+  }
+
   function onContextMenu(event: MouseEvent): void {
     const { row } = hit(event);
     // A long press that is about to become a drag.
@@ -880,6 +902,7 @@
           .setIcon(row.collapsed ? "chevrons-up-down" : "chevrons-down-up")
           .onClick(() => toggle(row)),
       );
+      for (const { name, label, run } of shortcutsOf(row)) menu.addItem((item) => item.setTitle(label).setIcon(name).onClick(run));
       if (project) {
         menu.addItem((item) =>
           item.setTitle(t("Open note")).setIcon("file-text").onClick(() => void app.workspace.openLinkText(project.path, "", "tab")),
@@ -936,12 +959,7 @@
       );
     }
     menu.addSeparator();
-    menu.addItem((item) =>
-      item
-        .setTitle(t("Wait on another task"))
-        .setIcon("link")
-        .onClick(() => void run(row, (node) => actions.pickDependency(path, node))),
-    );
+    for (const { name, label, run } of shortcutsOf(row)) menu.addItem((item) => item.setTitle(label).setIcon(name).onClick(run));
     for (const id of new Set(fields.dependsOn)) {
       const blocker = row.project.tree.byId.get(id);
       const name = blocker ? plainTitle(blocker.task.parsed.title) : t("{id} (not in the note)", { id });
@@ -1130,6 +1148,7 @@
                 moving={drag?.kind === "row" && drag.key === row.key}
                 grip={touch && row.key === active && row.kind === "task" && view.groupBy === "project" && canReorder(rows, row)}
                 mixed={view.groupBy !== "project" && data.shown.length > 1}
+                shortcuts={shortcutsOf(row)}
                 tick={() => {
                   if (row.kind === "task") complete(row);
                 }}

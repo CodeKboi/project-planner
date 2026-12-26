@@ -10,6 +10,7 @@ import {
   type TFile,
 } from "obsidian";
 import { t } from "../lib/i18n";
+import { randomId } from "../lib/ids";
 import { parseNote } from "../lib/parser";
 import { setFields } from "../lib/serializer";
 import { isInCodeBlock, suggest, type Suggestion } from "../lib/suggest";
@@ -35,6 +36,8 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
   private dismissed: { path: string; line: number } | null = null;
   /** A line as a pick left it. Stays closed until more is typed, so Enter starts a new line. */
   private finished: string | null = null;
+  /** Stays the same until it is used, so that the list doesn't change while typing. */
+  private nextId = randomId();
 
   constructor(
     private readonly plugin: Plugin,
@@ -84,6 +87,7 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
     if (!this.compute(cursor, editor).some((current) => JSON.stringify(current) === key)) return;
 
     const { from, to, text, assignId, continues } = picked;
+    if (text.includes(this.nextId)) this.nextId = randomId();
     const { line } = cursor;
     const changes: EditorChange[] = [{ from: { line, ch: from }, to: { line, ch: to }, text }];
     if (assignId) {
@@ -125,6 +129,7 @@ export class FieldSuggest extends EditorSuggest<Suggestion> {
       // The store trails typing by up to a few seconds, so its line numbers can be off.
       tasks: () => (tasks ??= parseNote(editor.getValue(), undefined, settings.syntax.statusChars).tasks),
       today: localToday(),
+      randomId: this.nextId,
       settings,
     });
     return suggestions.length > 0 && isInCodeBlock((i) => editor.getLine(i), cursor.line) ? [] : suggestions;

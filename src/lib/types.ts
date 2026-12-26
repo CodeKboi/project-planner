@@ -277,6 +277,8 @@ export type Intent =
   | { type: "addCompanion"; task: TaskRef; newPath: string; content: string }
   /** Points a sub-project note at another parent, after a move or a changed project ID. */
   | { type: "setParentProject"; path: string; id: string }
+  /** Writes the Dataview fields of every task as emoji. */
+  | { type: "fieldsToEmoji"; path: string }
   /** Turns the `project::` lines of older notes into properties. */
   | { type: "convertProject"; path: string }
   /** Boxes were changed by hand in one note: stamp their dates and bring their parents in line. */

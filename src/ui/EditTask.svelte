@@ -15,6 +15,8 @@
     type TaskLink,
     type TaskSession,
   } from "./EditTaskModal";
+  import { unreadable as unreadableIn } from "../lib/parser";
+  import { completes } from "../writer/apply";
   import { confirmChildren, DATE_LIMITS, pickOption } from "./prompts";
 
   interface Row {
@@ -168,7 +170,8 @@
         return;
       }
       if (plan.edit) {
-        const completeChildren = plan.edit.status === "done" ? await askChildren(session.node) : false;
+        const done = plan.edit.status === "done" || (!plan.edit.status && completes(session.node.task.parsed, plan.edit.fields));
+        const completeChildren = done ? await askChildren(session.node) : false;
         if (completeChildren === undefined || closed) return;
         const extra = completeChildren ? { completeChildren } : {};
         if (!(await send({ type: "edit", task: session.ref(), ...plan.edit, ...extra }, step))) return;
@@ -220,11 +223,7 @@
   }
 
   /** What an unreadable field says in the note, or undefined if the field is fine. */
-  function unreadable(key: FieldKey): string | undefined {
-    if (!parsed.invalid.includes(key)) return undefined;
-    const field = parsed.segments.find((s) => s.kind === "field" && s.key === key && !s.valid);
-    return field?.kind === "field" ? field.raw.slice(field.valueStart, field.valueEnd).trim() : "";
-  }
+  const unreadable = (key: FieldKey): string | undefined => unreadableIn(parsed, key);
 
   /* ---------- subtasks ---------- */
 
@@ -306,7 +305,7 @@
 {#snippet hint(key: FieldKey, removable = true)}
   {const raw = $derived(unreadable(key))}
   {#if raw !== undefined}
-    <p class="hint warning">
+    <p class="hint error">
       {#if draft.removed.includes(key)}
         {t("“{value}” will be removed when you save.", { value: raw })}
         <button type="button" onclick={() => (draft.removed = draft.removed.filter((k) => k !== key))}>{t("Keep")}</button>
@@ -407,7 +406,7 @@
           {#each DATES as [key, name] (key)}
             <div class="field">
               <label for={`${uid}-${key}`}>{name}</label>
-              <input id={`${uid}-${key}`} type="date" {...DATE_LIMITS} bind:value={draft[key]} />
+              <input id={`${uid}-${key}`} type="date" {...DATE_LIMITS} class={{ unreadable: unreadable(key) !== undefined && !draft[key] }} bind:value={draft[key]} />
               {@render hint(key)}
             </div>
           {/each}
@@ -426,6 +425,7 @@
               id={`${uid}-progress`}
               type="range"
               class={["slider", { unset: draft.progress === null }]}
+              style:--filled={`${draft.progress ?? 0}%`}
               min="0"
               max="100"
               step="1"
@@ -438,6 +438,9 @@
               {draft.progress === null ? t("Set") : t("Clear")}
             </button>
           </div>
+          {#if draft.progress === 100 && draft.status !== "done" && base.progress !== 100}
+            <p class="hint">{t("Saving marks the task as done.")}</p>
+          {/if}
           {#if rollup.progressRolledUp && rollup.progress !== undefined}
             <p class="hint">{t("Rolled up from subtasks: {percent}%", { percent: Math.round(rollup.progress) })}</p>
           {/if}
@@ -670,6 +673,12 @@
   .slider {
     flex: 1;
     min-width: 0;
+  }
+  .unreadable {
+    border-color: var(--text-error);
+  }
+  .slider::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--interactive-accent) var(--filled), var(--background-modifier-border) var(--filled));
   }
   .slider.unset {
     opacity: 0.5;

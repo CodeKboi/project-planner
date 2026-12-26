@@ -3,9 +3,9 @@ import { t } from "../lib/i18n";
 import { makeId } from "../lib/ids";
 import { columns, convertHeader, headerEnd, nestedFrom, parseLine, parseMilestones, parseNote } from "../lib/parser";
 import { cascade, type Move, moveOf, readableEnd, replaceDates, type RescheduleOptions, shiftedDates } from "../lib/reschedule";
-import { setFields, setStatus, setTag, setTitle, stamp } from "../lib/serializer";
+import { fieldsToEmoji, setFields, setStatus, setTag, setTitle, stamp } from "../lib/serializer";
 import { buildTree, subtree } from "../lib/tree";
-import type { FieldEdits, Intent, IsoDate, Milestone, NewTask, Shift, Status, SyntaxOptions, Task, TaskChange, TaskNode, TaskRef, TaskTree } from "../lib/types";
+import type { FieldEdits, Intent, IsoDate, Milestone, NewTask, ParsedLine, Shift, Status, SyntaxOptions, Task, TaskChange, TaskNode, TaskRef, TaskTree } from "../lib/types";
 
 export interface WriteContext {
   syntax: SyntaxOptions;
@@ -94,6 +94,9 @@ export function runIntent(text: string, intent: LocalIntent, context: WriteConte
       break;
     case "moveMilestone":
       return { text: moveMilestone(text, intent.milestone, intent.date) };
+    case "fieldsToEmoji":
+      for (const { line } of note.note.tasks) note.update(line, (raw) => fieldsToEmoji(raw, context.syntax));
+      break;
     case "convertProject":
       return { text: convertHeader(text) ?? text };
     case "setParentProject":
@@ -103,6 +106,9 @@ export function runIntent(text: string, intent: LocalIntent, context: WriteConte
 }
 
 const isOpen = (status: Status) => status === "todo" || status === "in-progress";
+/** Setting the progress of an open task to 100 also ticks it. */
+export const completes = ({ status, fields }: ParsedLine, edits: FieldEdits | undefined): boolean =>
+  isOpen(status) && (edits?.progress ?? 0) >= 100 && (fields.progress ?? 0) < 100;
 const isBlank = (line: string | undefined) => !line?.trim();
 
 /** Points the header's `parent_project` at another ID. */
@@ -261,7 +267,8 @@ export class NoteEdit {
   edit(task: Task, change: TaskChange): void {
     if (change.text !== undefined) this.update(task.line, (raw) => setTitle(raw, change.text ?? ""));
     // Status first: it completes progress, which an explicit value must override.
-    if (change.status) this.setStatus(task, change.status, change.completeChildren);
+    const status = change.status ?? (completes(task.parsed, change.fields) ? "done" : undefined);
+    if (status) this.setStatus(task, status, change.completeChildren);
     const { tag } = change;
     if (tag) this.update(task.line, (raw) => setTag(raw, tag));
     if (!change.fields) return;

@@ -61,10 +61,11 @@ describe("setFields", () => {
     expect(edit("- [ ] a ⏱️ 12h b", { hours: 3 })).toBe("- [ ] a ⏱️ 3h b");
     expect(edit("- [ ] a ⏫ b", { priority: "low" })).toBe("- [ ] a 🔽 b");
   });
-  it("adds in the line's style, after the last field", () => {
+  it("adds emoji, or the line's style if that isn't the default, after the last field", () => {
     expect(edit("- [ ] a", { due: "2026-03-06" })).toBe("- [ ] a 📅 2026-03-06");
     expect(edit("- [ ] a ^b", { due: "2026-03-06" })).toBe("- [ ] a 📅 2026-03-06 ^b");
-    expect(edit("- [ ] a [id:: x] #t", { due: "2026-03-06" })).toBe("- [ ] a [id:: x] [due:: 2026-03-06] #t");
+    expect(edit("- [ ] a [id:: x] #t", { due: "2026-03-06" })).toBe("- [ ] a [id:: x] 📅 2026-03-06 #t");
+    expect(edit("- [ ] a [id:: x] #t", { due: "2026-03-06" }, { ...DEFAULT_SYNTAX, defaultStyle: "dataview" })).toBe("- [ ] a [id:: x] [due:: 2026-03-06] #t");
     expect(edit("- [ ] a", { due: "2026-03-06" }, { ...DEFAULT_SYNTAX, defaultStyle: "dataview" })).toBe("- [ ] a [due:: 2026-03-06]");
     expect(edit("- [ ] a\r", { due: "2026-03-06" })).toBe("- [ ] a 📅 2026-03-06\r");
   });
@@ -100,7 +101,7 @@ describe("setStatus", () => {
   it("stamps and clears dates", () => {
     expect(set("- [ ] a", "done")).toBe("- [x] a ✅ 2026-03-10");
     expect(set("- [x] a ✅ 2026-03-10", "todo")).toBe("- [ ] a");
-    expect(set("- [x] a [completion:: 2026-03-10]", "cancelled")).toBe("- [-] a [cancelled:: 2026-03-10]");
+    expect(set("- [x] a [completion:: 2026-03-10]", "cancelled")).toBe("- [-] a ❌ 2026-03-10");
     expect(set("- [ ] a", "done", { ...DEFAULT_SYNTAX, stampDates: false })).toBe("- [x] a");
   });
   it("sets progress to 100 only if there is a progress field", () => {
