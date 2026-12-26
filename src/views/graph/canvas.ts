@@ -19,6 +19,8 @@ export interface CanvasEvents {
   /** Null for a click on the background. */
   select(id: string | null): void;
   toggle(id: string): void;
+  /** The status marker was clicked. */
+  complete(id: string): void;
 }
 
 /** What is drawn on top of the graph itself. */
@@ -45,6 +47,8 @@ export class GraphCanvas {
   private marks: Marks = { selected: null, matches: null, holding: new Set(), current: null };
   private toFit = false;
   private toReveal: string | null = null;
+  /** The node whose marker the mouse is on. */
+  private hovered: string | null = null;
   places = new Map<string, Placed>();
 
   constructor(
@@ -69,10 +73,13 @@ export class GraphCanvas {
     this.cy.on("tap", "node", (event: EventObjectNode) => {
       const id = event.target.id();
       if (this.onToggle(event)) events.toggle(id);
+      else if (this.onMarker(event)) events.complete(id);
       else events.select(id);
     });
-    this.cy.on("mouseover mouseout", "node", ({ type }) => {
-      el.style.cursor = type === "mouseover" ? "pointer" : "";
+    this.cy.on("mousemove mouseout", "node", (event: EventObjectNode) => {
+      const over = event.type === "mousemove";
+      el.style.cursor = over ? "pointer" : "";
+      this.hover(over && this.onMarker(event) ? event.target.id() : null);
     });
     this.resizing = new ResizeObserver(() => this.resized());
     this.resizing.observe(el);
@@ -360,6 +367,23 @@ export class GraphCanvas {
     else this.cy.viewport({ zoom, pan });
   }
 
+  /** Shows what a click on the marker does. */
+  private hover(id: string | null): void {
+    if (id === this.hovered) return;
+    this.hovered = id;
+    const node = this.graph.nodes.find((other) => other.id === id);
+    if (node) this.el.title = node.state === "done" || node.state === "cancelled" ? "Reopen" : "Mark as done";
+    else this.el.removeAttribute("title");
+  }
+
+  private onMarker({ target, position }: EventObjectNode): boolean {
+    const place = this.places.get(target.id());
+    const label = this.labels.get(target.id());
+    if (!place || !label) return false;
+    const [x, y] = [position.x - (place.x - place.width / 2), position.y - (place.y - place.height / 2)];
+    return x < PAD.x + MARKER + MARKER_REACH && Math.abs(y - label.height / 2) < MARKER / 2 + MARKER_REACH;
+  }
+
   private onToggle({ target, position }: EventObjectNode): boolean {
     const node = this.graph.nodes.find(({ id }) => id === target.id());
     const place = this.places.get(target.id());
@@ -369,6 +393,9 @@ export class GraphCanvas {
     return x > place.width - PAD.x - TOGGLE.width - 3 && y < label.height;
   }
 }
+
+/** A marker is small, so the space around it counts too. */
+const MARKER_REACH = 5;
 
 function measureIn(el: HTMLElement, { font, fontSize }: Theme): Measure {
   const context = el.doc.createElement("canvas").getContext("2d");

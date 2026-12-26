@@ -1,6 +1,7 @@
 import { type BoardFilter, type CardField, CARD_FIELDS, type GroupBy } from "../lib/boardTypes";
 import type { Direction } from "../lib/graphTypes";
-import { DEFAULT_SYNTAX, type SyntaxOptions } from "../lib/types";
+import type { GanttZoom } from "../lib/ganttTypes";
+import { DEFAULT_SYNTAX, type IsoDate, type SyntaxOptions } from "../lib/types";
 
 export interface PlannerSettings {
   newProjectFolder: string;
@@ -28,6 +29,15 @@ export interface PlannerSettings {
     /** Whether a new graph shows finished tasks. */
     showDone: boolean;
   };
+  gantt: {
+    /** Skips Saturdays and Sundays in shifts and suggested dates. */
+    workingDays: boolean;
+    zoom: GanttZoom;
+    /** Days without a change after which a task in progress counts as stalled. */
+    stalledAfter: number;
+  };
+  /** Per project note: when each task in progress last changed, by a hash of its line. */
+  activity: Record<string, Record<string, IsoDate>>;
   presets: { name: string; filter: BoardFilter }[];
   debug: boolean;
   /** The one-time notice about the Tasks plugin's own pop-up. */
@@ -43,6 +53,8 @@ export const DEFAULT_SETTINGS: PlannerSettings = {
   subtasks: { writeRollups: false, visibleDepth: 4 },
   board: { groupBy: "status", allLevels: false, weekStart: 1, cardFields: [...CARD_FIELDS] },
   graph: { direction: "LR", showDone: true },
+  gantt: { workingDays: false, zoom: "week", stalledAfter: 7 },
+  activity: {},
   presets: [],
   debug: false,
   tasksNoticeShown: false,

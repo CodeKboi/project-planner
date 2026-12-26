@@ -144,7 +144,7 @@
   }
 
   onMount(() => {
-    canvas = new GraphCanvas(surface, { select: onClick, toggle });
+    canvas = new GraphCanvas(surface, { select: onClick, toggle, complete });
     draw(null);
     canvas.setMarks(marks);
     const unsubscribe = store.subscribe(schedule);
@@ -183,6 +183,15 @@
     const next = new Set(expanded);
     if (!next.delete(id)) next.add(id);
     setExpanded(next, id);
+  }
+  /** Ticks a task, or opens it again. */
+  function complete(id: string): void {
+    const path = data.project?.path;
+    if (path === undefined) return;
+    void ui.run(path, id, (node) => {
+      const { status } = node.task.parsed;
+      return actions.setStatus(path, node, status === "done" || status === "cancelled" ? "todo" : "done");
+    });
   }
   const parentsOf = ({ parent }: TaskNode): TaskNode[] => (parent ? [parent, ...parentsOf(parent)] : []);
   const idOf = (node: TaskNode): string => (data.project ? ids.of(data.project, node) : "");
@@ -224,7 +233,8 @@
     else if (key === "Escape" && panel) closePanel();
     else if (key === " ") {
       if (graph.nodes.some(({ id, expandable }) => id === selected && expandable) && selected !== null) toggle(selected);
-    } else if (key === "+" || key === "=") canvas?.zoomBy(1);
+    } else if (key === "x" && selected !== null) complete(selected);
+    else if (key === "+" || key === "=") canvas?.zoomBy(1);
     else if (key === "-") canvas?.zoomBy(-1);
     else if (key === "0") canvas?.fit();
     else return;
@@ -375,7 +385,7 @@
         <div class="surface" bind:this={surface}></div>
       </div>
       <p class="hidden" id={`${uid}-help`}>
-        Arrow keys move along the dependencies, Space shows or hides subtasks, Enter opens the details, Escape closes them.
+        Arrow keys move along the dependencies, Space shows or hides subtasks, X marks a task as done, Enter opens the details, Escape closes them.
         Plus, minus and 0 zoom.
       </p>
       <p class="hidden" role="status">{spoken}</p>

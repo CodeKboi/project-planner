@@ -16,7 +16,7 @@ export default class ProjectPlannerPlugin extends Plugin {
     const settings = () => this.settings;
     const save = () => this.saveData(this.settings);
 
-    const planner = new Planner(this, settings);
+    const planner = new Planner(this, settings, save);
     const actions = new Actions(this.app, planner, await this.watchForNewBuild());
     registerCommands(this, actions, settings);
     this.registerEditorSuggest(new FieldSuggest(this, planner.store, settings, save));
@@ -59,6 +59,6 @@ export default class ProjectPlannerPlugin extends Plugin {
   private async loadSettings(): Promise<void> {
     const saved = ((await this.loadData()) ?? {}) as Partial<PlannerSettings>;
     const syntax = { ...DEFAULT_SETTINGS.syntax, ...saved.syntax };
-    this.settings = { ...DEFAULT_SETTINGS, ...saved, subtasks: { ...DEFAULT_SETTINGS.subtasks, ...saved.subtasks }, board: { ...DEFAULT_SETTINGS.board, ...saved.board }, graph: { ...DEFAULT_SETTINGS.graph, ...saved.graph }, presets: saved.presets ?? [], syntax: { ...syntax, statusChars: { ...DEFAULT_SETTINGS.syntax.statusChars, ...syntax.statusChars } } };
+    this.settings = { ...DEFAULT_SETTINGS, ...saved, subtasks: { ...DEFAULT_SETTINGS.subtasks, ...saved.subtasks }, board: { ...DEFAULT_SETTINGS.board, ...saved.board }, graph: { ...DEFAULT_SETTINGS.graph, ...saved.graph }, gantt: { ...DEFAULT_SETTINGS.gantt, ...saved.gantt }, activity: { ...saved.activity }, presets: saved.presets ?? [], syntax: { ...syntax, statusChars: { ...DEFAULT_SETTINGS.syntax.statusChars, ...syntax.statusChars } } };
   }
 }

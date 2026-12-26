@@ -9,6 +9,8 @@ export interface WriteContext {
   today: IsoDate;
   /** Also writes rolled-up progress and dates to parents. */
   writeRollups: boolean;
+  /** Counts shifts in working days. */
+  workingDays?: boolean;
 }
 
 /** An edit that is refused. The message is shown to the user. */
@@ -70,6 +72,11 @@ export function applyIntent(text: string, intent: LocalIntent, context: WriteCon
       break;
     case "moveTask":
       return withRollups(note.moveToSection(note.find(intent.task), intent.to.section, intent.change), context);
+    case "shiftTask":
+    case "rescheduleDependents":
+    case "acceptDates":
+    case "moveMilestone":
+      throw new Error("not implemented");
     case "setParentProject":
       return setParentProject(text, intent.id);
   }

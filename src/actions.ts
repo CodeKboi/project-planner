@@ -1,7 +1,7 @@
 import { type App, MarkdownView, Notice } from "obsidian";
 import type { Drop } from "./lib/boardTypes";
 import { makeProjectId } from "./lib/ids";
-import type { Destination, FieldEdits, Intent, NewTask, Status, TaskChange, TaskNode, TaskRef } from "./lib/types";
+import type { Destination, FieldEdits, Intent, IsoDate, Milestone, NewTask, Status, TaskChange, TaskNode, TaskRef } from "./lib/types";
 import type { Planner } from "./planner";
 import { candidates, EditTaskModal } from "./ui/EditTaskModal";
 import { confirm, confirmChildren, pickOption, promptText } from "./ui/prompts";
@@ -61,6 +61,35 @@ export class Actions {
 
   removeDependency(path: string, node: TaskNode, id: string): Promise<boolean> {
     return this.send({ type: "removeDependency", task: this.ref(path, node), id });
+  }
+
+  /** Makes `node` wait on `on`, from the same note. */
+  link(path: string, node: TaskNode, on: TaskNode): Promise<boolean> {
+    return this.send({ type: "addDependency", task: this.ref(path, node), on: this.ref(path, on) });
+  }
+
+  /** Moves a task with its open subtasks and what waits on them. Counts working days if that setting is on. */
+  shift(path: string, node: TaskNode, days: number): Promise<boolean> {
+    return this.send({ type: "shiftTask", task: this.ref(path, node), days });
+  }
+
+  /** Writes suggested dates to the notes, as one step to undo. */
+  async acceptDates(items: { path: string; node: TaskNode; start: IsoDate; end: IsoDate }[]): Promise<boolean> {
+    const intents = [...new Set(items.map(({ path }) => path))].map((path): Intent => {
+      const dates = items.filter((item) => item.path === path).map(({ node, start, end }) => ({ task: this.ref(path, node), start, end }));
+      return { type: "acceptDates", path, dates };
+    });
+    const result = await this.planner.dispatchAll(intents);
+    return result.ok && result.changed;
+  }
+
+  moveMilestone(path: string, milestone: Milestone, date: IsoDate): Promise<boolean> {
+    return this.send({ type: "moveMilestone", path, milestone, date });
+  }
+
+  /** When a task in progress last changed. */
+  changedOn(path: string, node: TaskNode): IsoDate | undefined {
+    return this.planner.changedOn(path, node);
   }
 
   /** Reads every note again, or loads the plugin anew if its files were replaced since it started. */

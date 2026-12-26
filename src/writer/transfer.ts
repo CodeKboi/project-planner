@@ -24,6 +24,8 @@ export function pathsOf(intent: Intent): string[] {
     case "addTask":
     case "reconcile":
     case "setParentProject":
+    case "acceptDates":
+    case "moveMilestone":
       return [intent.path];
     default:
       return [intent.task.path];

@@ -1,7 +1,8 @@
-import { type App, type CachedMetadata, MarkdownView, moment, normalizePath, Notice, type Plugin, TFile } from "obsidian";
+import { type App, type CachedMetadata, debounce, MarkdownView, moment, normalizePath, Notice, type Plugin, TFile } from "obsidian";
 import { parseLine } from "./lib/parser";
 import { subtree } from "./lib/tree";
-import type { EditResult, Intent, ListItemRef, PlannerApi, Project, Status, Task, TaskRef } from "./lib/types";
+import { changedOn, trackActivity } from "./store/activity";
+import type { EditResult, Intent, IsoDate, ListItemRef, PlannerApi, Project, Shift, Status, Task, TaskNode, TaskRef } from "./lib/types";
 import type { PlannerSettings } from "./settings/settings";
 import { ProjectIndex, tickedTasks } from "./store/ProjectIndex";
 import { confirm, confirmChildren } from "./ui/prompts";
@@ -21,8 +22,14 @@ export class Planner implements PlannerApi {
   private readonly written = new Map<string, string | null>();
   private queue: Promise<unknown> = Promise.resolve();
   private knownConflicts = "";
+  /** Goes up with every edit and undo. */
+  private edits = 0;
 
-  constructor(plugin: Plugin, private readonly settings: () => PlannerSettings) {
+  /** End dates before they were changed by hand, by note and task, for "Reschedule dependents". */
+  private readonly oldEnds = new Map<string, IsoDate>();
+  private readonly saveSoon: () => void;
+
+  constructor(plugin: Plugin, private readonly settings: () => PlannerSettings, save: () => Promise<void>) {
     this.app = plugin.app;
     this.store = new ProjectIndex(
       () => settings().syntax.statusChars,
@@ -37,7 +44,7 @@ export class Planner implements PlannerApi {
           await this.app.fileManager.trashFile(this.file(path));
         },
       },
-      () => ({ syntax: settings().syntax, today: todayIso(), writeRollups: settings().subtasks.writeRollups }),
+      () => ({ syntax: settings().syntax, today: todayIso(), writeRollups: settings().subtasks.writeRollups, workingDays: settings().gantt.workingDays }),
       (path, text) => this.written.set(path, text),
     );
 
@@ -51,15 +58,78 @@ export class Planner implements PlannerApi {
       }),
     );
     plugin.register(this.store.subscribe(() => this.reportConflicts()));
+    this.saveSoon = debounce(() => void save(), 2000);
+    plugin.register(this.store.subscribe((path) => this.track(path)));
     workspace.onLayoutReady(() => void this.indexAll());
   }
 
   dispatch(intent: Intent): Promise<EditResult> {
-    return this.enqueue(() => this.run(intent, false));
+    return this.enqueue(async () => {
+      const result = await this.run(intent, false);
+      if (result.ok && result.shifted?.count) this.reportShift(result.shifted);
+      return result;
+    });
+  }
+
+  /** Several edits as one step to undo. Stops at the first that fails. */
+  dispatchAll(intents: Intent[]): Promise<EditResult> {
+    return this.enqueue(async () => {
+      let changed = false;
+      for (const intent of intents) {
+        const result = await this.run(intent, changed);
+        if (!result.ok) return result;
+        changed ||= result.changed;
+      }
+      return { ok: true, changed };
+    });
+  }
+
+  private reportShift({ count, days }: Shift): void {
+    const unit = `${this.settings().gantt.workingDays ? "working " : ""}${Math.abs(days) === 1 ? "day" : "days"}`;
+    const content = createFragment((el) => {
+      el.createSpan({ text: `Moved ${count} dependent ${count === 1 ? "task" : "tasks"} by ${days > 0 ? "+" : "−"}${Math.abs(days)} ${unit}. ` });
+      const button = el.createEl("button", { text: "Undo" });
+      const edit = this.edits;
+      button.addEventListener("click", () => {
+        notice.hide();
+        // The button is about this edit, not about whatever came after it.
+        if (this.edits === edit) void this.undo();
+        else new Notice("There were other edits since. Use Undo in a view to go back step by step.");
+      });
+    });
+    const notice = new Notice(content, 8000);
+  }
+
+  /** The end date a task had before it was changed by hand, if that wasn't applied to its dependents yet. */
+  oldEnd(task: TaskRef): IsoDate | undefined {
+    return this.oldEnds.get(endKey(task.path, task.id, parseLine(task.raw)?.title));
+  }
+
+  /** Remembers end dates that are changed or removed by hand. */
+  private watchEnds(before: Project | undefined, after: Project | undefined): void {
+    if (!before || !after) return;
+    const key = ({ task }: TaskNode) => endKey(after.path, task.parsed.fields.id, task.parsed.title);
+    const old = new Map([...before.tree.byLine.values()].map((node) => [key(node), node.rollup.end]));
+    for (const node of after.tree.byLine.values()) {
+      const was = this.oldEnds.get(key(node)) ?? old.get(key(node));
+      const { end } = node.rollup;
+      if (was === undefined || was === end) this.oldEnds.delete(key(node));
+      else this.oldEnds.set(key(node), was);
+    }
+  }
+
+  private track(path: string): void {
+    if (trackActivity(this.settings().activity, path, this.store.getProject(path), todayIso())) this.saveSoon();
+  }
+  changedOn(path: string, node: TaskNode): IsoDate | undefined {
+    return changedOn(this.settings().activity, path, node);
   }
 
   undo(): Promise<EditResult> {
-    return this.enqueue(async () => this.finish(await this.writer.undo()));
+    return this.enqueue(async () => {
+      this.edits++;
+      return this.finish(await this.writer.undo());
+    });
   }
 
   /** One at a time, so that what follows from an edit joins that edit in the undo history. */
@@ -76,6 +146,7 @@ export class Planner implements PlannerApi {
     const result = this.finish(await this.writer.dispatch(intent, { join }));
     this.log("edit", intent, result);
     if (!result.ok) return result;
+    if (result.changed) this.edits++;
 
     let joined = join || result.changed;
     for (const { path, id } of adopted) {
@@ -150,6 +221,7 @@ export class Planner implements PlannerApi {
     const after = this.store.getProject(file.path);
     // Only for the note being worked in: a change synced from elsewhere was handled there.
     if (ours || this.app.workspace.getActiveFile() !== file) return;
+    this.watchEnds(before, after);
     if (before && after && before.meta.id !== after.meta.id) void this.followNewId(before.meta.id, after.meta.id);
     const ticked = tickedTasks(before, after);
     if (before && ticked.length) void this.reconcile(before, ticked);
@@ -245,6 +317,8 @@ export class Planner implements PlannerApi {
     if (this.settings().debug) console.debug("Project Planner:", ...message);
   }
 }
+
+const endKey = (path: string, id: string | undefined, title = "") => JSON.stringify([path, id === undefined ? title : { id }]);
 
 /** Whether every task that counts is done. Undefined if there are none, or no project. */
 function isComplete(project: Project | undefined): boolean | undefined {

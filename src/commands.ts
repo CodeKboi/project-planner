@@ -81,6 +81,17 @@ export function registerCommands(plugin: Plugin, actions: Actions, settings: () 
       if (date !== undefined) await planner.dispatch({ type: "edit", task, fields: { [field]: date } });
     });
   }
+  onTask("reschedule-dependents", "Reschedule dependents", async (task) => {
+    await planner.refresh(task.path);
+    const node = planner.store.getProject(task.path)?.tree.byLine.get(task.line);
+    const oldEnd = planner.oldEnd(task);
+    if (!node || oldEnd === undefined || node.rollup.end === undefined) {
+      new Notice("This task's end date hasn't been changed by hand since Obsidian started, so there is nothing to apply.");
+      return;
+    }
+    const result = await planner.dispatch({ type: "rescheduleDependents", task: actions.ref(task.path, node), oldEnd });
+    if (result.ok && !result.shifted?.count) new Notice("No open, dated tasks wait on this one.");
+  });
   onTask("set-progress", "Set progress", async (task) => {
     const text = await promptText(app, {
       title: "Set progress",

@@ -109,6 +109,16 @@ export interface ProjectMeta {
   color?: string;
   status?: string;
   parentProject?: string;
+  /** The `milestones` list of the frontmatter, in its order. Entries without a readable date are left out. */
+  milestones?: Milestone[];
+}
+
+export interface Milestone {
+  name: string;
+  date: IsoDate;
+  /** Line of the note the date is on, and its exact text, to find it again. */
+  line: number;
+  raw: string;
 }
 
 /** Where a checkbox is, as reported by Obsidian's metadata cache. */
@@ -242,6 +252,16 @@ export type Intent =
   /** Swaps the task's subtree with the previous or next sibling's. */
   | { type: "reorder"; task: TaskRef; direction: "up" | "down" }
   | { type: "deleteTask"; task: TaskRef }
+  /**
+   * Moves the task's start, end and scheduled date by a number of days (working days if that setting
+   * is on), with its open subtasks and everything downstream. A task that ends on its due date gets an end date.
+   */
+  | { type: "shiftTask"; task: TaskRef; days: number }
+  /** Shifts what is downstream of a task whose end was changed by hand, away from `oldEnd`. */
+  | { type: "rescheduleDependents"; task: TaskRef; oldEnd: IsoDate }
+  /** Gives tasks of one note their suggested dates. */
+  | { type: "acceptDates"; path: string; dates: { task: TaskRef; start: IsoDate; end: IsoDate }[] }
+  | { type: "moveMilestone"; path: string; milestone: Milestone; date: IsoDate }
   /** Puts the subtree directly before or after a sibling in the same section. */
   | { type: "placeTask"; task: TaskRef; beside: TaskRef; position: "before" | "after" }
   /**
@@ -258,7 +278,13 @@ export type Intent =
   /** Boxes were changed by hand in one note: stamp their dates and bring their parents in line. */
   | { type: "reconcile"; path: string; tasks: TaskRef[]; completeChildren?: boolean };
 
-export type EditResult = { ok: true; changed: boolean } | { ok: false; reason: string };
+/** Tasks that moved along with an edit, not counting the edited one and its subtasks. */
+export interface Shift {
+  count: number;
+  /** Working days if that setting is on. */
+  days: number;
+}
+export type EditResult = { ok: true; changed: boolean; shifted?: Shift } | { ok: false; reason: string };
 
 /* ---------- live index (src/store) ---------- */
 
