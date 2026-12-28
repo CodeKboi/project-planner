@@ -450,7 +450,7 @@ export class Planner implements PlannerApi {
   }
 
   private log(...message: unknown[]): void {
-    if (this.settings().debug) console.debug("Project Planner:", ...message);
+    if (this.settings().debug) console.debug("Markdown Project Planner:", ...message);
   }
 }
 

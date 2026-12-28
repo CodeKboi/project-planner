@@ -8,7 +8,7 @@
   const TOP = 28;
 </script>
 
-<div class="print project-planner-print" aria-hidden="true" style:font-family={font} style:background>
+<div class="print markdown-project-planner-print" aria-hidden="true" style:font-family={font} style:background>
   {#each pages as { width, height, items }, page (page)}
     <section>
       <!-- One drawing per sheet, because Chromium starts a new page between a heading and an SVG here. -->
@@ -42,18 +42,18 @@
 </div>
 
 <style>
-  .project-planner-print {
+  .markdown-project-planner-print {
     display: none;
   }
   @media print {
     /* The theme's background would show on the rest of the paper. */
-    :global(html:has(> body > .project-planner-print)),
-    :global(body:has(> .project-planner-print)) {
+    :global(html:has(> body > .markdown-project-planner-print)),
+    :global(body:has(> .markdown-project-planner-print)) {
       background: white !important;
     }
-    .project-planner-print {
+    .markdown-project-planner-print {
       display: block;
-      page: project-planner-gantt;
+      page: markdown-project-planner-gantt;
       color: #222;
       print-color-adjust: exact;
     }
@@ -72,7 +72,7 @@
       height: auto;
       overflow: hidden;
     }
-    @page project-planner-gantt {
+    @page markdown-project-planner-gantt {
       size: landscape;
       margin: 0;
     }

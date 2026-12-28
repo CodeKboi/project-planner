@@ -7,7 +7,7 @@ import Graph from "./Graph.svelte";
 import { type GraphState, readState } from "./state";
 import type { GraphHost } from "./ui";
 
-export const GRAPH_VIEW = "project-planner-graph";
+export const GRAPH_VIEW = "markdown-project-planner-graph";
 
 interface GraphComponent {
   setState(state: GraphState): void;
@@ -58,7 +58,7 @@ export class GraphView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    this.contentEl.addClass("project-planner-graph");
+    this.contentEl.addClass("markdown-project-planner-graph");
     this.mountGraph();
     // Styles, listeners and the canvas belong to the window the graph was drawn in.
     this.register(

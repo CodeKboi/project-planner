@@ -155,7 +155,7 @@ export class Writer {
   private enqueue(run: () => Promise<EditResult>): Promise<EditResult> {
     const result = this.queue.then(run).catch((error: unknown): EditResult => {
       if (error instanceof EditError) return { ok: false, reason: error.message };
-      console.error("Project Planner: edit failed", error);
+      console.error("Markdown Project Planner: edit failed", error);
       return { ok: false, reason: t("The note could not be written.") };
     });
     this.queue = result;

@@ -7,7 +7,7 @@ import Gantt from "./Gantt.svelte";
 import { defaultState, type GanttState, readState } from "./state";
 import type { GanttHost } from "./ui";
 
-export const GANTT_VIEW = "project-planner-gantt";
+export const GANTT_VIEW = "markdown-project-planner-gantt";
 
 interface GanttComponent {
   setState(state: GanttState): void;
@@ -62,7 +62,7 @@ export class GanttView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    this.contentEl.addClass("project-planner-gantt");
+    this.contentEl.addClass("markdown-project-planner-gantt");
     this.mountGantt();
     // Styles and listeners belong to the window the chart was drawn in.
     this.register(

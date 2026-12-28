@@ -8,7 +8,7 @@ import Board from "./Board.svelte";
 import { defaultFilter, readFilter } from "./filter";
 import type { BoardHost } from "./ui";
 
-export const BOARD_VIEW = "project-planner-board";
+export const BOARD_VIEW = "markdown-project-planner-board";
 
 interface BoardComponent {
   setFilter(filter: BoardFilter): void;
@@ -64,7 +64,7 @@ export class BoardView extends ItemView implements HoverParent {
   }
 
   async onOpen(): Promise<void> {
-    this.contentEl.addClass("project-planner-board");
+    this.contentEl.addClass("markdown-project-planner-board");
     this.mountBoard();
     // Styles and listeners belong to the window the board was drawn in.
     this.register(

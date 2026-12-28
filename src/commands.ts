@@ -165,7 +165,7 @@ async function insertGraph(app: App, planner: Planner, editor: Editor, path: str
   const isText = editor.getLine(line).trim() !== "";
   const end = { line, ch: editor.getLine(line).length };
   const after = isText && line < editor.lastLine() ? "" : "\n";
-  editor.replaceRange(`${isText ? "\n\n" : ""}\`\`\`project-planner\n${project.meta.id}\n\`\`\`${after}`, isText ? end : { line, ch: 0 }, end);
+  editor.replaceRange(`${isText ? "\n\n" : ""}\`\`\`markdown-project-planner\n${project.meta.id}\n\`\`\`${after}`, isText ? end : { line, ch: 0 }, end);
   editor.setCursor({ line: line + (isText ? 5 : 3), ch: 0 });
 }
 
@@ -225,7 +225,7 @@ async function newProject(app: App, planner: Planner, settings: PlannerSettings)
     const file = app.vault.getFileByPath(path);
     if (file) await app.workspace.getLeaf(false).openFile(file);
   } catch (error) {
-    console.error("Project Planner: could not create the project", error);
+    console.error("Markdown Project Planner: could not create the project", error);
     new Notice(t("The project note could not be created."));
   }
 }

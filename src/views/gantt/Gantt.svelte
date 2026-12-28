@@ -384,7 +384,7 @@
   let queue: Promise<unknown> = Promise.resolve();
   function enqueue(work: () => Promise<boolean>): Promise<boolean> {
     const result = queue.then(work);
-    queue = result.catch((error: unknown) => console.error("Project Planner: the edit failed", error));
+    queue = result.catch((error: unknown) => console.error("Markdown Project Planner: the edit failed", error));
     return result.catch(() => false);
   }
   function locate(path: string, id: string): TaskNode | undefined {
@@ -1042,7 +1042,7 @@
         await savePng(app, root, options, barColor, name, only?.path ?? "");
       } else await print(root, options, barColor, `${only?.name ?? t("Projects")}, ${shortRange({ start: today, end: today }, "", locale)}`);
     } catch (error) {
-      console.error("Project Planner: the chart could not be exported", error);
+      console.error("Markdown Project Planner: the chart could not be exported", error);
       new Notice(t("The chart could not be exported."));
     }
   }
@@ -1332,7 +1332,7 @@
 </div>
 
 <style>
-  :global(.workspace-leaf-content .view-content.project-planner-gantt) {
+  :global(.workspace-leaf-content .view-content.markdown-project-planner-gantt) {
     padding: 0;
     overflow: hidden;
   }

@@ -1,6 +1,6 @@
-# Project Planner
+# Markdown Project Planner
 
-Project Planner turns the checkboxes in an Obsidian note into a project you can plan on a board, in a dependency graph and on a Gantt chart. The note holds the plan: every change you make in a view is written back to its Markdown.
+Markdown Project Planner turns the checkboxes in an Obsidian note into a project you can plan on a board, in a dependency graph and on a Gantt chart. The note holds the plan: every change you make in a view is written back to its Markdown.
 
 It needs Obsidian 1.13.0 or later. It works without the Dataview and Tasks plugins, and reads the dates, priorities, IDs and dependencies they write. Recurring tasks (🔁) are not supported: that field stays in the text, and completing the task doesn't create the next one.
 
@@ -137,7 +137,7 @@ Shows tasks on a timeline, grouped by project and section, or by status, tag or 
 A code block with a project ID shows that project's graph in any note, in reading view and live preview. It can't be edited there. The command **Insert project graph** writes the block for you.
 
 ````markdown
-```project-planner
+```markdown-project-planner
 garden-shed
 ```
 ````
@@ -243,9 +243,9 @@ In the list of subtasks in the edit window, Tab and Shift+Tab indent and outdent
 
 ## Manual installation
 
-1. In your vault, create the folder `.obsidian/plugins/project-planner`.
+1. In your vault, create the folder `.obsidian/plugins/markdown-project-planner`.
 2. Put `main.js` and `manifest.json` from a release in it. There is no `styles.css`, because the styles are part of `main.js`.
-3. Restart Obsidian, or reload the list under **Settings > Community plugins**, and turn on Project Planner.
+3. Restart Obsidian, or reload the list under **Settings > Community plugins**, and turn on Markdown Project Planner.
 
 To update, replace both files and restart Obsidian.
 

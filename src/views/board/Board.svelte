@@ -158,7 +158,7 @@
         if (next) await actions.place(project.path, node, next.beside.card.node, next.position);
       }
     } catch (error) {
-      console.error("Project Planner: the card could not be moved", error);
+      console.error("Markdown Project Planner: the card could not be moved", error);
     }
   }
 
@@ -361,7 +361,7 @@
 </div>
 
 <style>
-  :global(.workspace-leaf-content .view-content.project-planner-board) {
+  :global(.workspace-leaf-content .view-content.markdown-project-planner-board) {
     padding: 0;
     overflow: hidden;
   }

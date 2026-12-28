@@ -1,6 +1,6 @@
 {
-  "id": "project-planner",
-  "name": "Project Planner",
+  "id": "markdown-project-planner",
+  "name": "Markdown Project Planner",
   "version": "1.0.0",
   "minAppVersion": "1.13.0",
   "description": "Plan projects from the Markdown checkboxes in one note. Board, Graph and Gantt views write back to the note.",

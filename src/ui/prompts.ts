@@ -5,7 +5,7 @@ let lastId = 0;
 
 /** Names a setting with a real `<label>` for its input, which `setName` alone does not do. */
 export function labelled(setting: Setting, name: string, input: HTMLElement): Setting {
-  if (!input.id) input.id = `project-planner-input-${++lastId}`;
+  if (!input.id) input.id = `markdown-project-planner-input-${++lastId}`;
   const fragment = createFragment();
   fragment.createEl("label", { text: name, attr: { for: input.id } });
   return setting.setName(fragment);

@@ -67,7 +67,7 @@ export default class ProjectPlannerPlugin extends Plugin {
       // Not in the published types, but it is what the switch in the settings does.
       const { plugins } = this.app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<boolean> } };
       await plugins.disablePlugin(id);
-      if (await plugins.enablePlugin(id)) new Notice(t("Project Planner was updated to the latest build."));
+      if (await plugins.enablePlugin(id)) new Notice(t("Markdown Project Planner was updated to the latest build."));
       return true;
     };
   }

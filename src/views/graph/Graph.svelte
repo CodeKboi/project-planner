@@ -318,7 +318,7 @@
         const node = task && now.tree.byLine.get(task.line);
         return node ? work(node) : false;
       });
-      queue = result.catch((error: unknown) => console.error("Project Planner: the task could not be edited", error));
+      queue = result.catch((error: unknown) => console.error("Markdown Project Planner: the task could not be edited", error));
       return result.catch(() => false);
     },
   };
@@ -421,7 +421,7 @@
 </div>
 
 <style>
-  :global(.workspace-leaf-content .view-content.project-planner-graph) {
+  :global(.workspace-leaf-content .view-content.markdown-project-planner-graph) {
     padding: 0;
     overflow: hidden;
   }

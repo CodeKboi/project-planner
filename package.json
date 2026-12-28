@@ -1,8 +1,8 @@
 {
-  "name": "project-planner",
+  "name": "markdown-project-planner",
   "version": "1.0.0",
   "private": true,
-  "description": "Obsidian Project Planner plugin",
+  "description": "Obsidian Markdown Project Planner plugin",
   "author": "CodeKboi",
   "license": "MIT",
   "main": "main.js",

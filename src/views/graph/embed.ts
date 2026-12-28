@@ -14,7 +14,7 @@ export interface EmbedHost {
   open(id: string): void;
 }
 
-/** Shows a project's graph, read-only, for code blocks with the language `project-planner`. */
+/** Shows a project's graph, read-only, for code blocks with the language `markdown-project-planner`. */
 export function registerEmbed(plugin: Plugin, actions: Actions, settings: () => PlannerSettings): void {
   const { app } = plugin;
   const host: EmbedHost = {
@@ -24,7 +24,7 @@ export function registerEmbed(plugin: Plugin, actions: Actions, settings: () => 
     indexed: actions.planner.ready,
     open: (id) => void app.workspace.getLeaf("tab").setViewState({ type: GRAPH_VIEW, active: true, state: { project: id } }),
   };
-  plugin.registerMarkdownCodeBlockProcessor("project-planner", (source, el, context) => {
+  plugin.registerMarkdownCodeBlockProcessor("markdown-project-planner", (source, el, context) => {
     context.addChild(new GraphEmbed(el, readId(source), host));
   });
 }
